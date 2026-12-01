@@ -1,8 +1,8 @@
 # KEV prioritization rules and limitations
 
-The default reference date is **2026-10-18**, frozen for reproducible grading.
-It can be overridden through `--reference-date` or the Python API. Shared
-settings live in `src/config.py`; due soon uses `DUE_SOON_DAYS = 14`.
+The default reference date is **2026-11-04**, frozen for reproducible grading.
+Override it with `--reference-date`, the Python API, or the web date picker. The
+default due-soon window is 14 days. The web slider applies to its own session.
 
 ## Ordering
 
@@ -57,9 +57,12 @@ No observations produce `N/A`, not a fabricated zero.
 - “Overdue” describes a catalog deadline, not proof that an organization remains
   unpatched. The catalog provides no organization-specific remediation status.
 - Monthly additions use `date_added`, not the date of first exploitation. Zero-count
-  months between the first and last observed month are included.
+  months between the first and last observed month are included in the CLI chart.
+  The November 2026 release has partial coverage through November 3.
 - Reference-date changes recalculate arithmetic; they do not download a newer
   catalog or reconstruct historical catalog membership.
 - Filters combine with AND. All charts, counts, and exported worklist rows use
-  the same selection; provenance and quality findings describe the full source.
-- The program reads local JSON only. It does not call remote APIs, scan, or exploit systems.
+  the sidebar selection by default. Web quick search further narrows the table,
+  inspector, and downloads. Quality findings always describe the full source.
+- The CLI reads local JSON. The web app opens the bundled snapshot by default
+  and can fetch the official public catalog on request.

@@ -8,12 +8,14 @@ JSON/date parsing have been removed.
 
 - `src/config.py` is the source for the reference date, catalog path, download
   date, due-soon window, and verification sample settings.
-- Default reference date: **2026-10-18**, never today's date automatically.
+- Default reference date: **2026-11-04**, never today's date automatically.
 - Due soon: **0 through 14 days inclusive**. Change `DUE_SOON_DAYS` in config.py
-  to change the project-wide policy; model, filters, charts, and reports use it.
+  to change the default. The web app passes an explicit session window to the
+  model, filters, and worklist.
 - Preserve the parser's names and methods. Do not add fixed-reference-date
   property aliases: those can silently disagree with an overridden report date.
-- `load_catalog(path)` returns **(metadata, records)**, in that order.
+- `load_catalog(path)` and `parse_catalog(decoded_json, file_name=...)` return
+  **(metadata, records)** in that order. The web app uses the latter for live data.
 - Retain damaged rows and duplicates. Report source problems before filtering.
 - Both verification tools select the same source rows using seed 42.
 
@@ -91,9 +93,9 @@ metadata, records = load_catalog()
 report_path = generate_dashboard(
     records,
     metadata,
-    reference_date=date(2026, 10, 20),
+    reference_date=date(2026, 11, 7),
     vendor_filter="Microsoft",
-    output_dir="outputs/microsoft-2026-10-20",
+    output_dir="outputs/microsoft-2026-11-07",
 )
 ```
 
@@ -101,7 +103,8 @@ report_path = generate_dashboard(
 metadata indicating a failed load, but generates reports for recoverable data
 issues. It does not mutate records or input metadata. `PrioritizedWorklist` also
 accepts `reference_date`; its metadata is set to the actual calculation date.
-Every date calculation uses model methods with that explicit date.
+Date calculations use model methods with that explicit date. Deadline status
+also accepts the keyword-only `due_soon_days` override.
 
 For the CLI, exit status 0 means a clean run; 1 means outputs exist but source
 quality issues were detected; 2 means invalid arguments or a fatal load/output
