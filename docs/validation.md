@@ -46,11 +46,13 @@ the program calculated.
 
 ## Manual review for submission
 
-**Status for this snapshot: completion reported by the team.** Duy reports
-that Phuc completed the manual review. The repository currently contains a
-blank [30-row worksheet](manual_review_2026-11-04.csv). Add Phuc’s completed
-record or a link to it so the grader can inspect the source checks and
-hand calculations. The steps below describe the evidence to include.
+**Result for this snapshot: pass (team-reported).** Duy confirmed that Phuc
+completed the manual review and found no discrepancies. The
+[30-row worksheet](manual_review_2026-11-04.csv) records Phuc as the reviewer and
+the team-reported result for each sampled row. The review date, per-row fields
+checked, and handwritten calculations have no recorded values in the worksheet.
+
+### Review procedure
 
 1. Open the [frozen JSON](../data/known_exploited_vulnerabilities_2026-11-04.json)
    and the default grading worklist. Each worksheet source position is
