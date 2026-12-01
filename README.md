@@ -184,9 +184,10 @@ tools consistently select 30 distinct source rows using seed 42 and create:
 - `outputs/verification_sample_2026-11-04.csv`
 - `outputs/verification_math_2026-11-04.md`
 
-The worksheet independently checks age, due offsets, overdue flags, and all
-four deadline states. It supports—but does not replace—the required human
-manual review of sampled source rows. See [validation notes](docs/validation.md).
+The worksheet compares age, due offsets, overdue flags, and deadline status
+using two automated calculation paths. The seeded rows are all overdue. The
+[validation notes](docs/validation.md) describe the pending source-row review,
+manual arithmetic checks, and deadline boundary exercise.
 
 ## Project structure
 

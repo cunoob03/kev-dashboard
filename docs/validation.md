@@ -1,93 +1,74 @@
-# Parser and dashboard validation handoff
+# Validation and grading evidence
 
-## Reproduce
+The grading input is the bundled CISA KEV version `2026.11.03`, downloaded
+2026-11-04. The default reference date is 2026-11-04 and the due-soon window is
+14 days inclusive. The [README checksum](../README.md#project-at-a-glance) can
+be used to verify that everyone is reviewing the same file.
 
-From the repository root after installing `requirements.txt`:
+## Reproduce the automated checks
+
+From the repository root, with the dependencies installed:
 
 ```bash
 python -m unittest discover -s tests -v
-python -m src.dashboard
-python -m src.dashboard --vendor Microsoft --output-dir outputs/microsoft
-python -m src.dashboard --reference-date 2026-10-20 --output-dir outputs/2026-10-20
+python -m src.dashboard --output-dir outputs/grading
+python -m src.dashboard --vendor Microsoft --product Windows --ransomware Known --due-status overdue --output-dir outputs/grading-filtered
+python -m src.dashboard --reference-date 2026-11-07 --output-dir outputs/grading-nov-07
 python -m src.sample_check
-python -m src.verification
+python -m src.verification --output-dir outputs/grading
 ```
-
-On hosts with a read-only home directory, use the writable Matplotlib/font caches
-shown in the README. The parser, console sample, and verification CSV generator
-need only the Python standard library.
-
-## Bundled snapshot expectations
-
-Catalog version: `2026.10.16`. Default reference date: `2026-10-18`.
 
 | Check | Expected |
 | --- | ---: |
-| Total records | 1,748 |
-| Overdue | 1,745 |
-| Due soon (0–14 days) | 3 |
-| Not yet due (>14 days) | 0 |
-| Missing due dates | 0 |
-| Ransomware Known | 361 |
-| File/header issues | 0 |
-| Record-quality issue flags | 0 |
+| Total entries | 1,767 |
+| Overdue | 1,762 |
+| Due soon | 5 |
+| Not yet due or missing a deadline | 0 |
+| Known ransomware use | 361 |
+| Header findings and record flags | 0 |
 | Microsoft entries | 390 |
+| Microsoft + Windows + Known + overdue | 48 |
+| Due soon at reference date 2026-11-07 | 4 |
+| Sampled source rows | 30 |
+| Automated date comparison mismatches | 0 |
 
-These expectations describe this frozen file, not future CISA catalogs.
+The suite covers parser validation, duplicate IDs, missing fields, leap days,
+deadline boundaries, filters, sorting ties, CSV quoting, and headless plots. The
+Streamlit cases exercise literal search, consistent downloads, reversed dates,
+session-specific deadline windows, and a mocked live-feed failure, mirror
+fallback, and reset.
 
-## Automated coverage
+The console and CSV tools use seed 42 to select the same 30 distinct source
+positions. The [generated worksheet](../outputs/verification_sample_2026-11-04.csv)
+compares calendar-ordinal arithmetic to the record model's date subtraction.
+The [five worked examples](../outputs/verification_math_2026-11-04.md) show what
+the program calculated.
 
-Validated on 2026-10-20: **47 tests passed**. Full-catalog and Microsoft-filtered
-runs generated all six dashboard outputs. A reference-date override to
-2026-10-20 was checked against all 1,748 rows. At both reference dates, the console
-and CSV selected the same thirty source rows and all worksheet comparisons
-matched. All four regenerated charts were visually inspected. The frozen JSON
-was compared byte-for-byte with the previously published catalog and is unchanged.
+## Manual review for submission
 
-The suite tests the parser and dashboard together, rather than relying only on
-separate passing suites. It covers:
+**Status for this snapshot: pending team review.** The automated sample and
+worked examples are inputs to the review. The validation owner records the
+actual review evidence in the [30-row worksheet](manual_review_2026-11-04.csv).
 
-- All twelve fields, including forensicTriage; date parsing and None handling.
-- Deadline boundaries at -1, 0, 7, 8, 14, and 15 days; leap days and year boundaries.
-- Shared threshold changes through the model, filter, summary, chart, report, and CSV.
-- Direct parser-to-dashboard use and reference-date overrides throughout the output.
-- Missing text/dates, malformed rows, duplicate IDs, and count mismatches.
-- Full-source quality reporting even when filters exclude the damaged rows.
-- Empty selections versus failed loads, and the corresponding CLI exit statuses.
-- Sorting stability, non-mutation, CSV quoting, and valid headless PNG generation.
-- Repeatable matching console/CSV samples and deliberate calculation mismatches.
-
-`tests/test_parser.py` uses eight fake JSON rows. `src/test_data.py` keeps the
-outline's ten examples as canonical VulnerabilityRecord objects. Their priority
-order remains `001, 002, 009, 003, 004, 010, 005, 006, 008, 007`; their mean age is
-45 days, median age 17 days, and mean due offset 10.125 days. The fixture has four
-due-soon and three Known ransomware records; earlier outline examples saying
-“exactly two” are inconsistent with those records.
-
-## One thirty-row sample
-
-Both verification commands use `src/sampling.py`, seed 42, and a sample size of 30
-from config.py. Positions are distinct, source order is unchanged, and duplicate
-CVE IDs remain eligible as separate source rows. Inputs with fewer rows use all
-available rows. Reproducibility assumes the same input order and Python random
-implementation.
-
-`python -m src.verification` writes:
-
-- `outputs/verification_sample_2026-10-18.csv`
-- `outputs/verification_math_2026-10-18.md`
-
-The worksheet includes source row, catalog version, download date, reference
-date, expected/actual age, due offset, overdue flag, and due status. Expected date
-values use calendar ordinals independently of the model's timedelta subtraction.
-A test deliberately changes a calculation and confirms it is marked `no`.
-Five worked examples provide arithmetic for review. An overridden reference date
-selects the same rows and recalculates both expected and actual values.
-
-## Human review remains pending
-
-Parser/dashboard integration is implemented and automated checks are complete.
-This does not constitute the validation teammate's manual sign-off. That teammate
-should compare all thirty sampled rows against the original JSON, verify the
-arithmetic and chart interpretations, and record their own review. No human
-verification is claimed by the generated worksheet or this document.
+1. Open the [frozen JSON](../data/known_exploited_vulnerabilities_2026-11-04.json)
+   and the default grading worklist. Each worksheet source position is
+   one-based. For each of the 30 rows, confirm that position and check CVE ID,
+   vendor, product, date added, due date, ransomware-use flag, and required
+   action against the worklist. Put the fields checked, reviewer, review date,
+   and result on each row. For a discrepancy, record the source value, observed
+   value, and resolution or open issue.
+2. Before opening the generated answers, use a calendar or spreadsheet to
+   calculate age, days until due, overdue flag, and deadline status for the
+   five marked rows. Use `reference date − date added` for age and
+   `due date − reference date` for days until due. Record all four expected
+   results in the worksheet and compare with the program output.
+3. The seeded sample contains 30 overdue rows. As a separate boundary exercise,
+   take source row 1, `CVE-2026-119977`, whose due date is 2026-11-06. Predict
+   the age, due offset, overdue flag, and status using reference dates
+   2026-11-07, 2026-11-06, 2026-10-23, and 2026-10-22. Then run each case and
+   record the independent calculations and observations separately. Use a
+   synthetic record with `due_date=None` to exercise the missing-date case.
+   The two October references precede the row's addition, so its age is negative.
+4. Record the Git commit reviewed and summarise any unresolved discrepancies in
+   the submission. Keep the reviewer names and dates tied to the work each
+   person actually performed.
