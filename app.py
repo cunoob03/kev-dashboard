@@ -72,6 +72,7 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 CISA_LIVE_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+CISA_MIRROR_URL = "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json"
 
 
 # -----------------------------------------------------------------------------
@@ -85,14 +86,21 @@ def get_catalog_from_file(catalog_path: Path):
 
 def fetch_live_catalog():
     """Download the latest official CISA KEV JSON catalog."""
+    source = "CISA.gov"
     response = requests.get(CISA_LIVE_URL, timeout=15)
+    if response.status_code == 403:
+        source = "CISA GitHub mirror"
+        response = requests.get(CISA_MIRROR_URL, timeout=15)
     response.raise_for_status()
     data = response.json()
-    with tempfile.NamedTemporaryFile("w", delete=False, suffix=".json", encoding="utf-8") as tmp:
-        json.dump(data, tmp)
-        tmp_path = Path(tmp.name)
-    metadata, records = load_catalog(tmp_path)
+    with tempfile.TemporaryDirectory() as tmp:
+        catalog_path = Path(tmp) / "known_exploited_vulnerabilities.json"
+        catalog_path.write_text(json.dumps(data), encoding="utf-8")
+        metadata, records = load_catalog(catalog_path)
+    if not records or not metadata["catalog_version"] or not metadata["date_released"]:
+        raise ValueError(f"{source} returned an incomplete KEV catalog.")
     metadata["download_date"] = date.today().isoformat()
+    metadata["live_source"] = source
     return metadata, records
 
 
@@ -120,13 +128,13 @@ with st.sidebar:
     sync_col1, sync_col2 = st.columns([2, 1])
     with sync_col1:
         if st.session_state.use_live_cisa:
-            st.success("🟢 Using Live CISA Feed")
+            st.success(f"Live feed from {st.session_state.live_metadata['live_source']}")
         else:
             st.info("📦 Bundled Frozen Snapshot")
 
     with sync_col2:
         if not st.session_state.use_live_cisa:
-            if st.button("Fetch Live", help="Download current feed from CISA.gov"):
+            if st.button("Fetch Live", help="Download the current CISA catalog"):
                 with st.spinner("Connecting to CISA..."):
                     try:
                         meta, recs = fetch_live_catalog()
@@ -134,8 +142,8 @@ with st.sidebar:
                         st.session_state.live_records = recs
                         st.session_state.use_live_cisa = True
                         st.rerun()
-                    except Exception as e:
-                        st.error(f"Failed to fetch live feed: {e}")
+                    except (requests.RequestException, OSError, ValueError) as error:
+                        st.error(f"Live feed unavailable. Still using the bundled snapshot. {error}")
         else:
             if st.button("Reset Frozen"):
                 st.session_state.use_live_cisa = False
@@ -145,7 +153,7 @@ with st.sidebar:
     if st.session_state.use_live_cisa and st.session_state.live_records:
         raw_metadata = st.session_state.live_metadata
         all_records = st.session_state.live_records
-        catalog_source_label = "Live CISA Feed"
+        catalog_source_label = raw_metadata["live_source"]
     else:
         raw_metadata, all_records = get_catalog_from_file(config.CATALOG_PATH)
         catalog_source_label = f"Frozen Snapshot ({config.CATALOG_PATH.name})"
