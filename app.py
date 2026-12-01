@@ -4,7 +4,6 @@ Interactive Streamlit Web Application for Defensive Vulnerability Prioritization
 """
 
 import json
-import tempfile
 from datetime import date, datetime
 from pathlib import Path
 import io
@@ -15,18 +14,14 @@ import streamlit as st
 import matplotlib.pyplot as plt
 
 from src import config
-from src.constants import PLOT_FILENAMES, WORKLIST_CSV_COLUMNS
-from src.counters import count_by_product, count_by_vendor, count_summary_stats
-from src.export import export_worklist_csv
+from src.counters import count_by_product, count_by_vendor
+from src.export import write_worklist_csv
 from src.filters import (
-    filter_by_date_range, filter_by_due_status, filter_by_product,
-    filter_by_ransomware, filter_by_vendor,
+    filter_by_date_range, filter_by_due_status, filter_by_ransomware,
 )
 from src.models import VulnerabilityRecord
-from src.parser import find_data_quality_issues, load_catalog, parse_date
-from src.plots import (
-    plot_due_status, plot_monthly_trend, plot_ransomware_by_vendor, plot_top_vendors,
-)
+from src.parser import find_data_quality_issues, load_catalog, parse_catalog
+from src.plots import partial_month_note
 from src.prioritizer import PrioritizedWorklist
 
 # -----------------------------------------------------------------------------
@@ -79,8 +74,8 @@ CISA_MIRROR_URL = "https://raw.githubusercontent.com/cisagov/kev-data/develop/kn
 # Data Loading & Caching
 # -----------------------------------------------------------------------------
 @st.cache_data(show_spinner=False)
-def get_catalog_from_file(catalog_path: Path):
-    """Load catalog from local JSON snapshot."""
+def get_catalog_from_file(catalog_path: Path, fingerprint):
+    """Load the bundled snapshot, invalidating the cache when its file stat changes."""
     return load_catalog(catalog_path)
 
 
@@ -92,14 +87,14 @@ def fetch_live_catalog():
         source = "CISA GitHub mirror"
         response = requests.get(CISA_MIRROR_URL, timeout=15)
     response.raise_for_status()
-    data = response.json()
-    with tempfile.TemporaryDirectory() as tmp:
-        catalog_path = Path(tmp) / "known_exploited_vulnerabilities.json"
-        catalog_path.write_text(json.dumps(data), encoding="utf-8")
-        metadata, records = load_catalog(catalog_path)
-    if not records or not metadata["catalog_version"] or not metadata["date_released"]:
-        raise ValueError(f"{source} returned an incomplete KEV catalog.")
-    metadata["download_date"] = date.today().isoformat()
+    metadata, records = parse_catalog(
+        response.json(),
+        file_name="known_exploited_vulnerabilities.json",
+        download_date=date.today().isoformat(),
+    )
+    if metadata["file_issues"] or not records:
+        details = "; ".join(metadata["file_issues"]) or "No records."
+        raise ValueError(f"{source} returned an incomplete KEV catalog. {details}")
     metadata["live_source"] = source
     return metadata, records
 
@@ -107,12 +102,8 @@ def fetch_live_catalog():
 # -----------------------------------------------------------------------------
 # App State Initialization
 # -----------------------------------------------------------------------------
-if "use_live_cisa" not in st.session_state:
-    st.session_state.use_live_cisa = False
-if "live_metadata" not in st.session_state:
-    st.session_state.live_metadata = None
-if "live_records" not in st.session_state:
-    st.session_state.live_records = None
+if "live_catalog" not in st.session_state:
+    st.session_state.live_catalog = None
 
 
 # -----------------------------------------------------------------------------
@@ -127,36 +118,46 @@ with st.sidebar:
 
     sync_col1, sync_col2 = st.columns([2, 1])
     with sync_col1:
-        if st.session_state.use_live_cisa:
-            st.success(f"Live feed from {st.session_state.live_metadata['live_source']}")
+        if st.session_state.live_catalog is not None:
+            st.success(f"Live feed from {st.session_state.live_catalog[0]['live_source']}")
         else:
             st.info("📦 Bundled Frozen Snapshot")
 
     with sync_col2:
-        if not st.session_state.use_live_cisa:
+        if st.session_state.live_catalog is None:
             if st.button("Fetch Live", help="Download the current CISA catalog"):
                 with st.spinner("Connecting to CISA..."):
                     try:
-                        meta, recs = fetch_live_catalog()
-                        st.session_state.live_metadata = meta
-                        st.session_state.live_records = recs
-                        st.session_state.use_live_cisa = True
+                        st.session_state.live_catalog = fetch_live_catalog()
                         st.rerun()
                     except (requests.RequestException, OSError, ValueError) as error:
                         st.error(f"Live feed unavailable. Still using the bundled snapshot. {error}")
         else:
             if st.button("Reset Frozen"):
-                st.session_state.use_live_cisa = False
+                st.session_state.live_catalog = None
                 st.rerun()
 
-    # Determine Active Catalog
-    if st.session_state.use_live_cisa and st.session_state.live_records:
-        raw_metadata = st.session_state.live_metadata
-        all_records = st.session_state.live_records
+    if st.session_state.live_catalog is not None:
+        raw_metadata, all_records = st.session_state.live_catalog
         catalog_source_label = raw_metadata["live_source"]
     else:
-        raw_metadata, all_records = get_catalog_from_file(config.CATALOG_PATH)
-        catalog_source_label = f"Frozen Snapshot ({config.CATALOG_PATH.name})"
+        try:
+            stat = config.CATALOG_PATH.stat()
+            fingerprint = (stat.st_mtime_ns, stat.st_size)
+            raw_metadata, all_records = get_catalog_from_file(config.CATALOG_PATH, fingerprint)
+        except OSError as error:
+            st.error(f"Could not read the bundled snapshot. {error}")
+            st.stop()
+        catalog_source_label = f"Frozen snapshot ({config.CATALOG_PATH.name})"
+
+    if not raw_metadata["load_succeeded"]:
+        st.error("Could not load the catalog. " + "; ".join(raw_metadata["file_issues"]))
+        st.stop()
+    if not all_records:
+        st.warning("The active catalog has no records.")
+        for issue in raw_metadata["file_issues"]:
+            st.warning(issue)
+        st.stop()
 
     st.markdown("---")
     st.subheader("Filter Controls")
@@ -222,7 +223,6 @@ with st.sidebar:
 # -----------------------------------------------------------------------------
 # Data Filtering & Prioritization Pipeline
 # -----------------------------------------------------------------------------
-config.DUE_SOON_DAYS = due_soon_window
 selected = list(all_records)
 applied_filters = []
 
@@ -233,8 +233,9 @@ if selected_vendors:
 
 # Apply Product Filter
 if product_query.strip():
-    selected = filter_by_product(selected, product_query.strip())
-    applied_filters.append(f"product = '{product_query.strip()}'")
+    query = product_query.strip().casefold()
+    selected = [r for r in selected if query in (r.product or "").casefold()]
+    applied_filters.append(f"product contains {product_query.strip()!r}")
 
 # Apply Ransomware Filter
 if ransomware_filter != "All":
@@ -243,10 +244,15 @@ if ransomware_filter != "All":
 
 # Apply Deadline Status Filter
 if due_status_filter != "All":
-    selected = filter_by_due_status(selected, due_status_filter, reference_date)
+    selected = filter_by_due_status(
+        selected, due_status_filter, reference_date, due_soon_days=due_soon_window
+    )
     applied_filters.append(f"due_status = '{due_status_filter}'")
 
 # Apply Date Range Filter
+if start_date and end_date and start_date > end_date:
+    st.error("Choose a From date on or before the To date.")
+    st.stop()
 if start_date or end_date:
     selected = filter_by_date_range(selected, start_date, end_date)
     applied_filters.append(f"date_added between {start_date or 'any'} and {end_date or 'any'}")
@@ -254,7 +260,10 @@ if start_date or end_date:
 # Build Prioritized Worklist Object
 worklist_metadata = dict(raw_metadata)
 worklist_metadata["reference_date"] = reference_date.isoformat()
-worklist = PrioritizedWorklist(selected, worklist_metadata, applied_filters, reference_date=reference_date)
+worklist = PrioritizedWorklist(
+    selected, worklist_metadata, applied_filters, reference_date=reference_date,
+    due_soon_days=due_soon_window,
+)
 stats = worklist.summary_stats()
 data_quality = find_data_quality_issues(all_records)
 
@@ -267,12 +276,13 @@ st.markdown("#### Defensive Vulnerability Prioritization & Audit Platform")
 
 provenance_col1, provenance_col2, provenance_col3, provenance_col4 = st.columns(4)
 with provenance_col1:
-    st.caption(f"**Catalog Version:** `{raw_metadata.get('catalog_version', 'Unknown')}`")
+    st.caption(f"**Catalog Version:** `{raw_metadata.get('catalog_version') or 'Unknown'}`")
 with provenance_col2:
-    st.caption(f"**Catalog Release:** `{raw_metadata.get('date_released', 'Unknown')[:10]}`")
+    st.caption(f"**Catalog Release:** `{(raw_metadata.get('date_released') or 'Unknown')[:10]}`")
 with provenance_col3:
     st.caption(f"**Reference Date:** `{reference_date.isoformat()}`")
 with provenance_col4:
+    st.caption(f"**Downloaded:** `{raw_metadata.get('download_date') or 'Unknown'}`")
     st.caption(f"**Data Mode:** `{catalog_source_label}`")
 
 # -----------------------------------------------------------------------------
@@ -282,11 +292,11 @@ kpi1, kpi2, kpi3, kpi4, kpi5 = st.columns(5)
 with kpi1:
     st.metric(label="Selected Records", value=f"{stats['total']:,}", delta=f"of {len(all_records):,} Total")
 with kpi2:
-    st.metric(label="🚨 Overdue", value=f"{stats['overdue_count']:,}", delta="Urgent Action" if stats['overdue_count'] else None, delta_color="inverse")
+    st.metric(label="🚨 Overdue", value=f"{stats['overdue_count']:,}", delta_color="inverse")
 with kpi3:
     st.metric(label="⚠️ Due Soon", value=f"{stats['due_soon_count']:,}", delta=f"0–{due_soon_window} days" if stats['due_soon_count'] else None)
 with kpi4:
-    st.metric(label="🎯 Ransomware Known", value=f"{stats['ransomware_known_count']:,}", delta="High Threat")
+    st.metric(label="🎯 Ransomware Known", value=f"{stats['ransomware_known_count']:,}")
 with kpi5:
     mean_age = f"{stats['mean_age_days']:.0f} d" if stats['mean_age_days'] is not None else "N/A"
     median_age = f"{stats['median_age_days']:.0f} d" if stats['median_age_days'] is not None else "N/A"
@@ -311,71 +321,78 @@ tab_worklist, tab_charts, tab_inspector, tab_quality, tab_docs = st.tabs([
 # -----------------------------------------------------------------------------
 with tab_worklist:
     st.subheader("Deterministic Remediation Worklist")
-    st.caption("Sorted strictly: **Overdue first** (most overdue first) $\\to$ **Upcoming deadlines** $\\to$ **Missing deadlines** $\\to$ **Oldest date added**.")
+    st.caption("Overdue first, then upcoming deadlines, then missing deadlines. Equal deadlines are ordered by oldest date added.")
 
     prioritized_records = worklist.get_records()
 
+    matched = prioritized_records
     if not prioritized_records:
         st.warning("No vulnerability records match the selected filter criteria.")
     else:
+        # Quick Search inside filtered table
+        search_kw = st.text_input(
+            "Quick search by CVE, vendor, product, or description",
+            placeholder="Type a keyword",
+            key="worklist_search",
+        )
+        if search_kw.strip():
+            keyword = search_kw.strip().casefold()
+            matched = [
+                r for r in prioritized_records
+                if any(keyword in (value or "").casefold() for value in (
+                    r.cve_id, r.vendor_project, r.product, r.short_description,
+                ))
+            ]
+            search_filter = [*applied_filters, f"quick search = {search_kw.strip()!r}"]
+        else:
+            matched = prioritized_records
+            search_filter = applied_filters
+        download_worklist = PrioritizedWorklist(
+            matched, worklist_metadata, search_filter, reference_date=reference_date,
+            due_soon_days=due_soon_window,
+        )
         # Build pandas DataFrame for interactive display
         table_rows = []
-        for rank, r in enumerate(prioritized_records, start=1):
+        for rank, r in enumerate(matched, start=1):
             table_rows.append({
                 "Priority": rank,
-                "CVE ID": r.cve_id,
+                "CVE ID": r.cve_id or "(missing)",
                 "Vendor / Project": r.vendor_project or "(missing)",
                 "Product": r.product or "(missing)",
                 "Due Date": r.due_date.isoformat() if r.due_date else "None",
                 "Days Until Due": r.days_until_due(reference_date),
-                "Status": r.due_status(reference_date),
+                "Status": r.due_status(reference_date, due_soon_days=due_soon_window),
                 "Date Added": r.date_added.isoformat() if r.date_added else "None",
-                "Ransomware Use": r.known_ransomware_campaign_use or "Unknown",
-                "Short Description": r.short_description or "",
+                "Ransomware Use": r.known_ransomware_campaign_use or "(missing)",
             })
 
         df_worklist = pd.DataFrame(table_rows)
-
-        # Quick Search inside filtered table
-        search_kw = st.text_input("Quick Search inside selected worklist (by CVE, Vendor, Product, or keyword):", placeholder="Type keyword...")
-        if search_kw.strip():
-            kw = search_kw.strip().lower()
-            df_worklist = df_worklist[
-                df_worklist["CVE ID"].str.lower().str.contains(kw) |
-                df_worklist["Vendor / Project"].str.lower().str.contains(kw) |
-                df_worklist["Product"].str.lower().str.contains(kw) |
-                df_worklist["Short Description"].str.lower().str.contains(kw)
-            ]
+        st.caption(f"{len(matched):,} rows shown and included in both downloads.")
 
         # Interactive Dataframe
-        st.dataframe(
-            df_worklist.drop(columns=["Short Description"]),
-            use_container_width=True,
-            hide_index=True,
-            column_config={
-                "Priority": st.column_config.NumberColumn("Priority", width="small"),
-                "CVE ID": st.column_config.TextColumn("CVE ID", width="medium"),
-                "Days Until Due": st.column_config.NumberColumn("Days Left", width="small"),
-                "Status": st.column_config.TextColumn("Deadline Status", width="small"),
-                "Ransomware Use": st.column_config.TextColumn("Ransomware", width="small"),
-            }
-        )
+        if not matched:
+            st.info("No records match the quick search.")
+        else:
+            st.dataframe(
+                df_worklist,
+                use_container_width=True,
+                hide_index=True,
+                column_config={
+                    "Priority": st.column_config.NumberColumn("Priority", width="small"),
+                    "CVE ID": st.column_config.TextColumn("CVE ID", width="medium"),
+                    "Days Until Due": st.column_config.NumberColumn("Days Left", width="small"),
+                    "Status": st.column_config.TextColumn("Deadline Status", width="small"),
+                    "Ransomware Use": st.column_config.TextColumn("Ransomware", width="small"),
+                }
+            )
 
         # Export Worklist Section
         st.markdown("#### 📥 Export Prioritized Worklist")
         export_col1, export_col2 = st.columns(2)
 
         with export_col1:
-            # Generate official CSV with provenance header
             csv_buffer = io.StringIO()
-            provenance_line = (
-                f"# Catalog: {raw_metadata.get('catalog_version', 'Unknown')} | "
-                f"Reference: {reference_date} | "
-                f"Due soon: 0-{due_soon_window} days | "
-                f"Exported: {date.today().isoformat()}\n"
-            )
-            csv_buffer.write(provenance_line)
-            df_worklist.drop(columns=["Priority", "Short Description"]).to_csv(csv_buffer, index=False)
+            write_worklist_csv(download_worklist, csv_buffer)
             st.download_button(
                 label="Download Prioritized Worklist (CSV)",
                 data=csv_buffer.getvalue().encode("utf-8"),
@@ -386,8 +403,22 @@ with tab_worklist:
 
         with export_col2:
             json_export = json.dumps(
-                [vars(r) for r in prioritized_records],
-                default=lambda o: o.isoformat() if hasattr(o, "isoformat") else str(o),
+                {
+                    "catalog": download_worklist.catalog_info,
+                    "reference_date": reference_date.isoformat(),
+                    "due_soon_days": due_soon_window,
+                    "applied_filters": download_worklist.applied_filters,
+                    "records": [
+                        {
+                            **vars(record),
+                            "age_days": record.age_in_days(reference_date),
+                            "days_until_due": record.days_until_due(reference_date),
+                            "due_status": record.due_status(reference_date, due_soon_days=due_soon_window),
+                        }
+                        for record in download_worklist.get_records()
+                    ],
+                },
+                default=date.isoformat,
                 indent=2
             )
             st.download_button(
@@ -403,12 +434,14 @@ with tab_worklist:
 # -----------------------------------------------------------------------------
 with tab_charts:
     st.subheader("Analytical Visualizations")
+    st.caption("Charts and counts use the sidebar filters.")
     st.info("💡 **Defensive Security Principle: 'Counts ≠ Risk'**\n\nHigh vendor or product counts reflect broad catalog tracking, transparent vulnerability disclosure, and market adoption—not poor security posture or an organization's specific exposure.")
 
     chart_col1, chart_col2 = st.columns(2)
 
     with chart_col1:
         st.markdown("##### 1. Deadlines at Reference Date")
+        st.caption(f"Records without a due date: {stats['no_due_date_count']}")
         fig1, ax1 = plt.subplots(figsize=(8, 5))
         fig1.set_facecolor("#f6f8fb")
         ax1.set_facecolor("#f6f8fb")
@@ -447,6 +480,8 @@ with tab_charts:
 
     with chart_col3:
         st.markdown("##### 3. Monthly Addition Trend")
+        if note := partial_month_note(raw_metadata):
+            st.caption(note)
         fig3, ax3 = plt.subplots(figsize=(8, 5))
         fig3.set_facecolor("#f6f8fb")
         ax3.set_facecolor("#f6f8fb")
@@ -474,6 +509,8 @@ with tab_charts:
         ax4.set_facecolor("#f6f8fb")
         rw_known = sum(1 for r in selected if r.known_ransomware_campaign_use == "Known")
         rw_unknown = sum(1 for r in selected if r.known_ransomware_campaign_use == "Unknown")
+        rw_other = len(selected) - rw_known - rw_unknown
+        st.caption(f"Unknown means unconfirmed use. Missing or other values: {rw_other}.")
         rw_bars = ax4.bar(["Known Campaign Use", "Unknown / Unconfirmed"], [rw_known, rw_unknown], color=["#bf4545", "#3979a6"])
         ax4.bar_label(rw_bars, padding=3)
         ax4.spines[["top", "right"]].set_visible(False)
@@ -484,6 +521,22 @@ with tab_charts:
         plt.close(fig4)
 
 
+    with st.expander("Vendor and product counts"):
+        vendor_col, product_col = st.columns(2)
+        for column, label, counts in (
+            (vendor_col, "Vendor", count_by_vendor(selected)),
+            (product_col, "Product", count_by_product(selected)),
+        ):
+            with column:
+                if counts:
+                    st.dataframe(
+                        pd.DataFrame(counts.items(), columns=[label, "Catalog entries"]),
+                        hide_index=True,
+                    )
+                else:
+                    st.info(f"No {label.lower()} counts for this selection.")
+
+
 # -----------------------------------------------------------------------------
 # Tab 3: CVE Inspector
 # -----------------------------------------------------------------------------
@@ -491,41 +544,47 @@ with tab_inspector:
     st.subheader("Individual Vulnerability Inspector")
     st.caption("Deep-dive into CISA's required remediation actions, technical notes, and CWE weakness classifications.")
 
-    if not prioritized_records:
+    if not matched:
         st.info("No records to inspect.")
     else:
-        cve_options = [f"{r.cve_id} — {r.vendor_project or 'Unknown'} ({r.product or 'Unknown'})" for r in prioritized_records[:100]]
-        selected_cve_label = st.selectbox("Select a Vulnerability to Inspect (showing top 100 in priority order):", options=cve_options)
+        if st.session_state.get("inspected_worklist_index", 0) >= len(matched):
+            st.session_state.inspected_worklist_index = 0
+        record_index = st.selectbox(
+            "Select a record from the worklist",
+            options=range(len(matched)),
+            key="inspected_worklist_index",
+            format_func=lambda i: (
+                f"{i + 1}. {matched[i].cve_id or '(missing CVE ID)'} — "
+                f"{matched[i].vendor_project or 'Unknown'} ({matched[i].product or 'Unknown'})"
+            ),
+        )
+        inspected_record = matched[record_index]
 
-        selected_cve_id = selected_cve_label.split(" — ")[0]
-        inspected_record = next((r for r in prioritized_records if r.cve_id == selected_cve_id), None)
+        st.markdown(f"### {inspected_record.cve_id}: {inspected_record.vulnerability_name or 'No Title'}")
 
-        if inspected_record:
-            st.markdown(f"### {inspected_record.cve_id}: {inspected_record.vulnerability_name or 'No Title'}")
+        detail_col1, detail_col2 = st.columns([2, 1])
 
-            detail_col1, detail_col2 = st.columns([2, 1])
+        with detail_col1:
+            st.markdown("**Vulnerability Description:**")
+            st.write(inspected_record.short_description or "No description provided.")
 
-            with detail_col1:
-                st.markdown("**Vulnerability Description:**")
-                st.write(inspected_record.short_description or "No description provided.")
+            st.markdown("**🛡️ CISA Required Action (Remediation Mandate):**")
+            st.success(inspected_record.required_action or "No action recorded.")
 
-                st.markdown("**🛡️ CISA Required Action (Remediation Mandate):**")
-                st.success(inspected_record.required_action or "No action recorded.")
+            if inspected_record.notes:
+                st.markdown("**Technical Notes:**")
+                st.info(inspected_record.notes)
 
-                if inspected_record.notes:
-                    st.markdown("**Technical Notes:**")
-                    st.info(inspected_record.notes)
-
-            with detail_col2:
-                st.markdown("##### Lifecycle & Status")
-                st.write(f"**Vendor / Project:** `{inspected_record.vendor_project}`")
-                st.write(f"**Affected Product:** `{inspected_record.product}`")
-                st.write(f"**Date Added to KEV:** `{inspected_record.date_added}`")
-                st.write(f"**CISA Due Date:** `{inspected_record.due_date}`")
-                st.write(f"**Days Until Due:** `{inspected_record.days_until_due(reference_date)}`")
-                st.write(f"**Current Status:** `{inspected_record.due_status(reference_date)}`")
-                st.write(f"**Ransomware Use:** `{inspected_record.known_ransomware_campaign_use}`")
-                st.write(f"**Weakness (CWEs):** `{', '.join(inspected_record.cwes) if inspected_record.cwes else 'None'}`")
+        with detail_col2:
+            st.markdown("##### Lifecycle & Status")
+            st.write(f"**Vendor / Project:** `{inspected_record.vendor_project}`")
+            st.write(f"**Affected Product:** `{inspected_record.product}`")
+            st.write(f"**Date Added to KEV:** `{inspected_record.date_added}`")
+            st.write(f"**CISA Due Date:** `{inspected_record.due_date}`")
+            st.write(f"**Days Until Due:** `{inspected_record.days_until_due(reference_date)}`")
+            st.write(f"**Current Status:** `{inspected_record.due_status(reference_date, due_soon_days=due_soon_window)}`")
+            st.write(f"**Ransomware Use:** `{inspected_record.known_ransomware_campaign_use}`")
+            st.write(f"**Weakness (CWEs):** `{', '.join(inspected_record.cwes) if inspected_record.cwes else 'None'}`")
 
 
 # -----------------------------------------------------------------------------
@@ -545,11 +604,16 @@ with tab_quality:
     with audit_col4:
         st.metric("Missing Due Dates", len(data_quality["missing_due_date"]))
 
-    if data_quality["total_issues"] == 0:
-        st.success("✅ Zero data-quality defects detected in the active KEV catalog snapshot.")
-    else:
-        st.warning("Data quality findings identified:")
+    file_issues = raw_metadata["file_issues"]
+    if file_issues:
+        st.warning("Catalog header findings")
+        for issue in file_issues:
+            st.write(issue)
+    if data_quality["total_issues"]:
+        st.warning("Record-level findings")
         st.json(data_quality)
+    if not file_issues and not data_quality["total_issues"]:
+        st.success("No header or record issues found by the implemented checks.")
 
 
 # -----------------------------------------------------------------------------

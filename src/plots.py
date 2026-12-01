@@ -1,5 +1,6 @@
 """Four headless Matplotlib charts for the selected records."""
 
+from calendar import monthrange
 from collections import Counter
 from datetime import date
 from pathlib import Path
@@ -12,7 +13,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from .counters import count_by_vendor
-from . import config
+from .parser import parse_date
 
 BLUE = "#3979a6"
 RED = "#bf4545"
@@ -79,8 +80,8 @@ def plot_due_status(worklist, catalog_info, output_path):
     info["reference_date"] = worklist.reference_date.isoformat()
     fig, ax = _chart("Deadlines at the reference date", info)
     counts = [stats[key] for key in ("overdue_count", "due_soon_count", "not_yet_due_count")]
-    bars = ax.bar(["Overdue\n< 0 days", f"Due soon\n0–{config.DUE_SOON_DAYS} days",
-                   f"Not yet due\n> {config.DUE_SOON_DAYS} days"],
+    bars = ax.bar(["Overdue\n< 0 days", f"Due soon\n0–{worklist.due_soon_days} days",
+                   f"Not yet due\n> {worklist.due_soon_days} days"],
                   counts, color=[RED, ORANGE, GREEN])
     ax.bar_label(bars, padding=5)
     ax.set_ylim(0, max(max(counts), 1) * 1.18)
@@ -88,6 +89,15 @@ def plot_due_status(worklist, catalog_info, output_path):
     _save(fig, output_path,
           f"No due date: {stats['no_due_date_count']} (excluded from bars). "
           "Catalog deadlines do not establish an organization's remediation status.")
+
+
+def partial_month_note(catalog_info):
+    """Describe the release-month cutoff if the snapshot ends mid-month."""
+    released = (catalog_info.get("date_released") or "")[:10]
+    release_date = parse_date(released)
+    if release_date and release_date.day < monthrange(release_date.year, release_date.month)[1]:
+        return f"{released[:7]} is a partial catalog month (through {released})."
+    return ""
 
 
 def plot_monthly_trend(records, catalog_info, output_path):
@@ -120,7 +130,8 @@ def plot_monthly_trend(records, catalog_info, output_path):
     missing = sum(record.date_added is None for record in records)
     _save(fig, output_path,
           f"Selected records only; missing date_added excluded: {missing}. "
-          "Zero-count months are included. Additions are not dates of first exploitation.")
+          "Zero-count months are included. Additions are not dates of first exploitation. "
+          + partial_month_note(catalog_info))
 
 
 def plot_ransomware_by_vendor(records, catalog_info, output_path, top_n=10):

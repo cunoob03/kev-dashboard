@@ -32,13 +32,14 @@ def filter_by_ransomware(records, ransomware_value):
     ]
 
 
-def filter_by_due_status(records, status, reference_date=config.DEFAULT_REFERENCE_DATE):
+def filter_by_due_status(records, status, reference_date=config.DEFAULT_REFERENCE_DATE, *,
+                         due_soon_days=None):
     """Use the model's shared date rules, including a no_due_date selection."""
     if status not in {"overdue", "due_soon", "not_yet_due", "no_due_date"}:
         raise ValueError("status must be overdue, due_soon, not_yet_due, or no_due_date")
     return [
         record for record in records
-        if record.due_status(reference_date) == status
+        if record.due_status(reference_date, due_soon_days=due_soon_days) == status
     ]
 
 

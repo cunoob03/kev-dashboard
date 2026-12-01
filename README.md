@@ -1,10 +1,10 @@
 # KEV Prioritization Dashboard
 
-A reproducible command-line dashboard for analyzing CISA's Known Exploited
-Vulnerabilities (KEV) catalog. It reads a frozen local catalog snapshot and
-creates a report, a prioritized remediation worklist, and four charts. The
-project is defensive catalog analysis only: it does not scan systems, exploit
-vulnerabilities, or contact remote services during normal use.
+A Python dashboard for defensive analysis of CISA's Known Exploited
+Vulnerabilities (KEV) catalog. The command-line tool generates a text report,
+a prioritized remediation worklist, and four charts from a frozen local snapshot.
+The Streamlit app opens the same snapshot in a browser and can fetch the live
+catalog on request.
 
 ## Project at a glance
 
@@ -91,19 +91,22 @@ directory replaces generated files; use `--output-dir` to retain a selection.
 
 ## Run the interactive web application
 
-You can launch the modern Streamlit web dashboard in your browser:
+Launch the dashboard from the repository root after installing the dependencies:
 
 ```bash
-streamlit run app.py
+python -m streamlit run app.py
 ```
 
-The web application provides:
-- **Dual-Mode Ingestion**: Loads the local frozen snapshot by default for 100% reproducible grading, with an optional one-click button to fetch the live CISA KEV feed.
-- **KPI Metrics Cards**: Overdue, Due Soon, Ransomware Known, and Catalog Age.
-- **Interactive Worklist**: Searchable, multi-column filterable table with color-coded deadline badges.
-- **CVE Inspector**: Deep-dive into CISA's required action mandates, remediation notes, and CWE tags.
-- **Visual Analytics**: Interactive responsive charts and "Counts != Risk" educational disclosures.
-- **One-Click Export**: Download the prioritized worklist as CSV or JSON.
+- The bundled snapshot opens by default and works offline. **Fetch Live** is
+  optional. It tries CISA's feed, then CISA's GitHub mirror if the feed returns
+  HTTP 403. **Reset Frozen** returns to the grading snapshot.
+- The sidebar selects the reference date, due-soon window, vendors, product text,
+  ransomware flag, deadline status, and date-added range.
+- Quick search narrows the visible worklist, CVE inspector, and both downloads.
+  Summary cards, charts, and counts use the sidebar selection.
+- CSV uses the same provenance line and columns as the CLI. JSON includes
+  provenance, calculation settings, and date results for the same rows.
+- The quality tab exposes catalog header and record findings from the full source.
 
 ### Useful CLI examples
 
@@ -143,7 +146,8 @@ score. Its ordering is intentionally simple and auditable:
 4. Ties use the oldest `date_added` first; fully tied records retain source order.
 
 With the default configuration, **due soon** means from today through 14 days
-ahead, inclusive. Due today is due soon, not overdue. Update
+ahead, inclusive. Due today is due soon. The web slider applies to the
+current session. Update
 `DUE_SOON_DAYS` in `src/config.py` only when the team agrees to change this
 project-wide policy. See [the full prioritization rules](docs/prioritization_rules.md).
 
@@ -159,7 +163,8 @@ missing-value buckets where appropriate.
 - `Unknown` ransomware use means unconfirmed—not confirmed absence.
 - `Overdue` describes CISA's catalog deadline; it does not prove a particular
   organization has not remediated the issue.
-- Monthly additions show catalog addition dates, not first-exploitation dates.
+- Monthly additions use catalog addition dates. November 2026 is partial in the
+  bundled snapshot, which was released November 3.
 - The bundled catalog supplies no numeric severity score, so this project does
   not invent one.
 

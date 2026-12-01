@@ -12,10 +12,11 @@ class PrioritizedWorklist:
     """A sorted copy of a record list, plus metadata and filter descriptions."""
 
     def __init__(self, records, catalog_info, applied_filters=None,
-                 reference_date=config.DEFAULT_REFERENCE_DATE):
+                 reference_date=config.DEFAULT_REFERENCE_DATE, *, due_soon_days=None):
         if type(reference_date) is not date:
             raise ValueError("reference_date must be a datetime.date")
         self.reference_date = reference_date
+        self.due_soon_days = config.DUE_SOON_DAYS if due_soon_days is None else due_soon_days
         self.catalog_info = dict(catalog_info)
         self.catalog_info["reference_date"] = reference_date.isoformat()
         self.applied_filters = list(applied_filters or [])
@@ -25,7 +26,7 @@ class PrioritizedWorklist:
         def priority(record):
             if record.due_date is None:
                 group, deadline = 2, 0
-            elif record.due_status(self.reference_date) == "overdue":
+            elif record.due_status(self.reference_date, due_soon_days=self.due_soon_days) == "overdue":
                 group, deadline = 0, record.days_until_due(self.reference_date)
             else:
                 group, deadline = 1, record.due_date.toordinal()
@@ -44,11 +45,17 @@ class PrioritizedWorklist:
         days = np.array([
             r.days_until_due(self.reference_date) for r in self.records if r.due_date is not None
         ], dtype=float)
+        status_counts = {
+            status: len(filter_by_due_status(
+                self.records, status, self.reference_date, due_soon_days=self.due_soon_days
+            ))
+            for status in ("overdue", "due_soon", "not_yet_due")
+        }
         return {
             "total": len(self),
-            "overdue_count": len(filter_by_due_status(self.records, "overdue", self.reference_date)),
-            "due_soon_count": len(filter_by_due_status(self.records, "due_soon", self.reference_date)),
-            "not_yet_due_count": len(filter_by_due_status(self.records, "not_yet_due", self.reference_date)),
+            "overdue_count": status_counts["overdue"],
+            "due_soon_count": status_counts["due_soon"],
+            "not_yet_due_count": status_counts["not_yet_due"],
             "no_due_date_count": sum(r.due_date is None for r in self.records),
             "mean_age_days": float(np.mean(ages)) if ages.size else None,
             "median_age_days": float(np.median(ages)) if ages.size else None,
