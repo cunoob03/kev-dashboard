@@ -127,27 +127,38 @@ def load_catalog(path=config.CATALOG_PATH):
     of a download date.
     """
     path = Path(path)
-    metadata = {
+    download_date = (
+        config.CATALOG_DOWNLOAD_DATE.isoformat()
+        if path.resolve() == config.CATALOG_PATH.resolve() else None
+    )
+    try:
+        with path.open("r", encoding="utf-8") as file:
+            catalog = json.load(file)
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        metadata = _catalog_metadata(path.name, download_date)
+        metadata["file_issues"].append("Could not read catalog: " + str(error))
+        return metadata, []
+
+    return parse_catalog(catalog, file_name=path.name, download_date=download_date)
+
+
+def _catalog_metadata(file_name, download_date):
+    return {
         "title": None,
         "catalog_version": None,
         "date_released": None,
         "record_count": 0,
         "declared_record_count": None,
-        "file_name": path.name,
-        "download_date": None,
+        "file_name": file_name,
+        "download_date": download_date,
         "file_issues": [],
         "load_succeeded": False,
     }
-    if path.resolve() == config.CATALOG_PATH.resolve():
-        metadata["download_date"] = config.CATALOG_DOWNLOAD_DATE.isoformat()
 
-    try:
-        with path.open("r", encoding="utf-8") as file:
-            catalog = json.load(file)
-    except (OSError, UnicodeError, json.JSONDecodeError) as error:
-        metadata["file_issues"].append("Could not read catalog: " + str(error))
-        return metadata, []
 
+def parse_catalog(catalog, *, file_name, download_date=None):
+    """Parse a decoded JSON catalog, retaining source order and diagnostics."""
+    metadata = _catalog_metadata(file_name, download_date)
     if not isinstance(catalog, dict):
         metadata["file_issues"].append("The top-level JSON must be an object.")
         return metadata, []
