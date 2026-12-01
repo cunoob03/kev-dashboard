@@ -1,221 +1,155 @@
 # KEV Prioritization Dashboard
 
-A Python dashboard for defensive analysis of CISA's Known Exploited
-Vulnerabilities (KEV) catalog. The command-line tool generates a text report,
-a prioritized remediation worklist, and four charts from a frozen local snapshot.
-The Streamlit app opens the same snapshot in a browser and can fetch the live
-catalog on request.
+**[Open the live dashboard](https://kev-dashboard.streamlit.app/)**
+
+Explore CISA’s Known Exploited Vulnerabilities (KEV) catalog, see which catalog
+deadlines are overdue, and export a prioritized worklist. The browser dashboard
+requires no local installation. The Python CLI generates a reproducible report,
+CSV, and four charts from the bundled catalog.
+
+## Use the dashboard
+
+1. Open the hosted app. It starts with the bundled snapshot. Select **Fetch
+   Live** for the current CISA feed or **Reset Frozen** to return to the
+   bundled data. If CISA’s primary feed returns HTTP 403, the app tries CISA’s
+   GitHub mirror.
+2. Set the **Reference Date** and filter by vendor, product text, ransomware
+   campaign use, deadline status, or date added. The **Due-Soon Window** applies
+   to the current session.
+3. Open **Prioritized Worklist** to search and download CSV or JSON. Quick
+   search narrows the worklist, both downloads, and the **CVE Inspector**.
+   The inspector shows CISA’s required action, deadline, and related notes.
+4. Use **Visual Analytics** for deadline, vendor, monthly addition, and ransomware
+   charts, plus vendor and product counts. Charts and summary cards follow the
+   sidebar filters. **Data Quality & Audit** checks the full active catalog for
+   issues such as invalid dates, missing fields, and duplicate CVE IDs.
 
 ## Project at a glance
 
-| Item | Value |
-| --- | --- |
-| Source | [CISA Known Exploited Vulnerabilities Catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) |
-| Bundled snapshot | `data/known_exploited_vulnerabilities_2026-11-04.json` |
-| Catalog version | `2026.11.03` |
-| Download date | `2026-11-04` |
-| Frozen reference date | `2026-11-04` |
-| Records in snapshot | 1,767 |
-| Supported Python | 3.11+ |
+The bundled [CISA KEV snapshot](data/known_exploited_vulnerabilities_2026-11-04.json)
+contains **1,767 records**. It was released on **2026-11-03** as version
+**`2026.11.03`** and downloaded on **2026-11-04**, the default reference date.
+With the default 14-day window, the snapshot yields **1,762 overdue** and
+**5 due soon**. [Official CISA catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)
 
-Snapshot integrity (SHA-256):
+The reference date controls age and deadline calculations. Changing it keeps
+the selected catalog in place, including entries added after the new reference
+date. Select the frozen snapshot to reproduce the figures above.
+
+Bundled file SHA-256:
 
 ```text
 0e7e91681f2207c7920a338f0d2b14c67933473ecf9550153627efaaba8d2e4c
 ```
 
-The release timestamp is `2026-11-03T20:00:24.8741Z`, as recorded in the JSON.
-The download date is recorded separately by the project. You can verify the
-bundled bytes from the repository root:
+Verify the checksum from the repository root. Use `python` in place of
+`python3` on Windows.
 
 ```bash
-python -c "import hashlib; from pathlib import Path; print(hashlib.sha256(Path('data/known_exploited_vulnerabilities_2026-11-04.json').read_bytes()).hexdigest())"
+python3 -c "import hashlib; from pathlib import Path; print(hashlib.sha256(Path('data/known_exploited_vulnerabilities_2026-11-04.json').read_bytes()).hexdigest())"
 ```
 
-The frozen input makes results reproducible for grading. Changing the reference
-date recalculates date arithmetic; it does not download a newer catalog or
-reconstruct historical catalog membership.
+## Run locally
 
-## Features
-
-- Parses the local KEV JSON catalog into `VulnerabilityRecord` objects.
-- Validates required fields, dates, malformed rows, and duplicate CVE IDs while
-  retaining damaged source rows for transparent reporting.
-- Calculates catalog age, days until due, and four deadline states.
-- Filters by vendor, product, ransomware-use value, deadline state, and
-  inclusive `date_added` range; filters combine with AND.
-- Exports an overdue-first CSV worklist using documented, deterministic sorting.
-- Produces vendor/product summaries, a text report, and four PNG charts.
-- Includes automated tests and a repeatable 30-record date-calculation worksheet.
-
-## Requirements and installation
-
-Use Python 3.11 or later. From the repository root:
+Use Python 3.11 or newer. Clone the repository and install the dependencies.
 
 ```bash
-python -m venv .venv
+git clone https://github.com/cunoob03/kev-dashboard.git
+cd kev-dashboard
+python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
-python -m src.dashboard
 ```
 
-On Windows, activate with `.venv\Scripts\activate`. Charts use Matplotlib's
-headless Agg backend. On hosts with a read-only home directory, configure
-writable caches before running:
+On Windows PowerShell, use `py -3 -m venv .venv` and
+`.\.venv\Scripts\Activate.ps1`, then run the same install command.
 
-```bash
-export MPLCONFIGDIR="$PWD/.cache/matplotlib"
-export XDG_CACHE_HOME="$PWD/.cache"
-```
-
-## Run the dashboard
-
-```bash
-python -m src.dashboard
-```
-
-The command prints the report and creates these files in `outputs/`:
-
-| Output | Purpose |
-| --- | --- |
-| `dashboard_report_2026-11-04.txt` | Provenance, filters, statistics, data quality, rankings, rules, and limitations |
-| `prioritized_worklist_2026-11-04.csv` | Selected records in transparent remediation order |
-| `plot_top_vendors.png` | Top vendors by catalog presence |
-| `plot_due_status.png` | Overdue, due-soon, and not-yet-due counts |
-| `plot_monthly_trend.png` | Catalog additions per month, including zero-count months |
-| `plot_ransomware_by_vendor.png` | Known versus Unknown ransomware-use values for top vendors |
-
-The CSV begins with a `#` provenance line. Skip that line when reading it with
-`csv.DictReader` or importing it into a spreadsheet. Re-running into the same
-directory replaces generated files; use `--output-dir` to retain a selection.
-
-## Run the interactive web application
-
-Launch the dashboard from the repository root after installing the dependencies:
+Start the browser dashboard or generate the offline report from the repository root.
 
 ```bash
 python -m streamlit run app.py
+python -m src.dashboard --output-dir outputs/demo
 ```
 
-- The bundled snapshot opens by default and works offline. **Fetch Live** is
-  optional. It tries CISA's feed, then CISA's GitHub mirror if the feed returns
-  HTTP 403. **Reset Frozen** returns to the grading snapshot.
-- The sidebar selects the reference date, due-soon window, vendors, product text,
-  ransomware flag, deadline status, and date-added range.
-- Quick search narrows the visible worklist, CVE inspector, and both downloads.
-  Summary cards, charts, and counts use the sidebar selection.
-- CSV uses the same provenance line and columns as the CLI. JSON includes
-  provenance, calculation settings, and date results for the same rows.
-- The quality tab exposes catalog header and record findings from the full source.
+The local app opens at [localhost:8501](http://localhost:8501/). The CLI prints
+the report and writes its files to the output directory. Omit `--output-dir` to
+write directly to `outputs/`. Reuse an output directory only when you want to
+replace the previous charts.
 
-### Useful CLI examples
+The repository also includes a Python 3.11 dev container. In GitHub Codespaces,
+it installs the dependencies and opens a preview on port 8501.
+[Dev container configuration](https://github.com/cunoob03/kev-dashboard/blob/main/.devcontainer/devcontainer.json)
+
+### CLI examples
 
 ```bash
-# Exact, case-insensitive vendor or product filters
-python -m src.dashboard --vendor Microsoft --output-dir outputs/microsoft
-python -m src.dashboard --product Windows --output-dir outputs/windows
-
-# Filters combine with AND
-python -m src.dashboard --product Windows --ransomware Known \
-  --due-status overdue --output-dir outputs/windows-overdue
-
-# Inclusive date_added range
-python -m src.dashboard --start-date 2026-01-01 --end-date 2026-11-04 \
-  --output-dir outputs/recent
-
-# Recalculate without changing the frozen input snapshot
-python -m src.dashboard --reference-date 2026-10-20 --output-dir outputs/2026-10-20
-
-# Select records without a usable catalog due date
-python -m src.dashboard --due-status no_due_date --output-dir outputs/missing-dates
+python -m src.dashboard --vendor Microsoft --product Windows --ransomware Known --due-status overdue --output-dir outputs/windows
+python -m src.dashboard --start-date 2026-01-01 --end-date 2026-11-04 --output-dir outputs/recent
+python -m src.dashboard --reference-date 2026-11-07 --output-dir outputs/nov-07
 python -m src.dashboard --help
 ```
 
-To analyze another local JSON file, pass `--catalog path/to/catalog.json`. Use
-`--download-date YYYY-MM-DD` only when that provenance is known; otherwise the
-report deliberately shows `Unknown` rather than guessing from file metadata.
+CLI vendor and product filters match full names case-insensitively. Date ranges
+include both endpoints, and filters combine with AND. To use another local KEV
+JSON file, pass `--catalog path/to/catalog.json`. Use `--download-date YYYY-MM-DD`
+when you have the download date. The CLI reports unknown download dates as
+`Unknown`.
 
-## Prioritization policy
+### Example outputs
 
-The worklist uses no invented severity, CVSS, or organization-specific risk
-score. Its ordering is intentionally simple and auditable:
+- [Text report](outputs/dashboard_report_2026-11-04.txt) — Source metadata,
+  metrics, data-quality findings, and vendor and product summaries.
+- [Prioritized worklist CSV](outputs/prioritized_worklist_2026-11-04.csv) —
+  Deadlines, days remaining, catalog age, ransomware use, and required action.
+  The first line begins with `#` and records the catalog provenance. Skip it
+  when passing the file to `csv.DictReader` or importing it into a spreadsheet.
+- **Four CLI charts** — [Top vendors](outputs/plot_top_vendors.png),
+  [deadline status](outputs/plot_due_status.png),
+  [monthly additions](outputs/plot_monthly_trend.png), and
+  [ransomware use by vendor](outputs/plot_ransomware_by_vendor.png).
 
-1. Overdue records first, with the most overdue deadline first.
-2. Other records with a valid deadline next, earliest due date first.
-3. Records without a usable due date last.
-4. Ties use the oldest `date_added` first; fully tied records retain source order.
+## How priority works
 
-With the default configuration, **due soon** means from today through 14 days
-ahead, inclusive. Due today is due soon. The web slider applies to the
-current session. Update
-`DUE_SOON_DAYS` in `src/config.py` only when the team agrees to change this
-project-wide policy. See [the full prioritization rules](docs/prioritization_rules.md).
+1. Overdue entries come first, in earliest-deadline order.
+2. Entries due on or after the reference date follow, in earliest-deadline order.
+3. Entries without a usable due date come last.
+4. Within each group, deadline ties use the oldest date added first. Complete
+   ties preserve the catalog order.
 
-## Data quality and interpretation
+The default **due soon** window includes the reference date plus the next 14
+days. Earlier deadlines are **overdue**. Later deadlines are **not yet due**.
+The worklist uses catalog deadlines without assigning severity scores.
+Vendor and product counts show catalog presence. Ransomware use marked
+`Unknown` is unconfirmed. An overdue deadline alone cannot establish whether
+an organization has applied a fix.
+[Prioritization rules](docs/prioritization_rules.md)
 
-The dashboard checks data quality against the full catalog before filtering, so
-a filter cannot hide malformed or duplicate source records. Missing or invalid
-values become `None`, are retained in the report, and appear in explicit
-missing-value buckets where appropriate.
-
-- A vendor or product count measures catalog presence, not vendor security or
-  an organization's exposure.
-- `Unknown` ransomware use means unconfirmed—not confirmed absence.
-- `Overdue` describes CISA's catalog deadline; it does not prove a particular
-  organization has not remediated the issue.
-- Monthly additions use catalog addition dates. November 2026 is partial in the
-  bundled snapshot, which was released November 3.
-- The bundled catalog supplies no numeric severity score, so this project does
-  not invent one.
-
-## Test and verification workflow
+## Tests and validation
 
 ```bash
 python -m unittest discover -s tests -v
 python -m src.sample_check
-python -m src.verification
+python -m src.verification --output-dir outputs/demo
 ```
 
-The automated suite covers parser validation, missing values, duplicate CVEs,
-leap days, deadline boundaries, sorting stability, CSV quoting, empty outputs,
-filtering, reference-date overrides, and the full frozen catalog. The sample
-tools consistently select 30 distinct source rows using seed 42 and create:
+The suite covers parsing, date boundaries, prioritization, exports, chart
+generation, and Streamlit workflows. The sample checker and verification
+export select the same 30 source rows using seed 42. The
+[generated sample](outputs/verification_sample_2026-11-04.csv) compares two
+automated date calculations. The [manual review worksheet](docs/manual_review_2026-11-04.csv)
+records a team-reported pass for all 30 rows. The review date, fields checked,
+and handwritten calculations are unrecorded. [Validation procedure](docs/validation.md)
 
-- `outputs/verification_sample_2026-11-04.csv`
-- `outputs/verification_math_2026-11-04.md`
+## Project layout
 
-The worksheet compares age, due offsets, overdue flags, and deadline status
-using two automated calculation paths. The seeded rows are all overdue. The
-[validation notes](docs/validation.md) record the reported manual review status
-and describe the evidence for grading.
+- [`app.py`](app.py) serves the Streamlit interface.
+- [`src/`](src/) contains catalog parsing, date calculations, filtering,
+  prioritization, analytics, exports, and CLI commands.
+- [`data/`](data/) contains the frozen input. [`outputs/`](outputs/) contains
+  reference reports, charts, and verification artifacts.
+- [`tests/`](tests/) contains unit and integration tests. [`docs/`](docs/) contains
+  the [parser and dashboard interface](docs/interface_contract.md), validation
+  procedure, and maintainer handoffs.
 
-## Project structure
-
-```text
-data/       Frozen CISA KEV catalog snapshot
-docs/       Rules, validation notes, interface contract, and team handoffs
-outputs/    Reproducible report, worklist, plots, and verification artifacts
-src/        Parser, record model, filtering, prioritization, exports, and CLI
-tests/      Unit and integration tests
-```
-
-The parser and dashboard share one record model and date policy:
-
-```python
-from src.parser import load_catalog
-from src.dashboard import generate_dashboard
-
-catalog_info, records = load_catalog()
-report_path = generate_dashboard(records, catalog_info, vendor_filter="Microsoft")
-```
-
-For the integration contract, see [docs/interface_contract.md](docs/interface_contract.md).
-For teammate ownership and maintenance notes, see:
-
-- [Dashboard and prioritization handoff](docs/team_handoff_duy_dashboard_prioritization.txt)
-- [Parser and date-logic handoff](docs/team_handoff_khoa_parser_date_logic.txt)
-
-## Scope and safety boundary
-
-This project is a defensive analysis tool for an authoritative public catalog.
-It performs no exploit development, target scanning, or remote security testing.
+The application uses public catalog data for defensive planning. It does not
+scan or test systems. The code is available under the [MIT License](LICENSE).
