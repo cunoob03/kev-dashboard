@@ -46,9 +46,11 @@ the program calculated.
 
 ## Manual review for submission
 
-**Status for this snapshot: pending team review.** The automated sample and
-worked examples are inputs to the review. The validation owner records the
-actual review evidence in the [30-row worksheet](manual_review_2026-11-04.csv).
+**Status for this snapshot: completion reported by the team.** Duy reports
+that Phuc completed the manual review. The repository currently contains a
+blank [30-row worksheet](manual_review_2026-11-04.csv). Add Phuc’s completed
+record or a link to it so the grader can inspect the source checks and
+hand calculations. The steps below describe the evidence to include.
 
 1. Open the [frozen JSON](../data/known_exploited_vulnerabilities_2026-11-04.json)
    and the default grading worklist. Each worksheet source position is

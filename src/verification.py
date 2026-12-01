@@ -34,7 +34,7 @@ def export_verification_sample(records, output_dir,
     ]
     calculations = [
         "# Date calculation examples", "",
-        "Generated arithmetic examples for human review; manual review is still pending.", "",
+        "Generated arithmetic examples. See `docs/validation.md` in the repository for the manual review status.", "",
         f"Catalog version: {info.get('catalog_version', 'Unknown')}",
         f"Download date: {info.get('download_date') or 'Unknown'}",
         f"Reference date: {reference_date}; due-soon limit: {config.DUE_SOON_DAYS} days.",

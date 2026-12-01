@@ -1,6 +1,6 @@
 # Date calculation examples
 
-Generated arithmetic examples for human review; manual review is still pending.
+Generated arithmetic examples. See `docs/validation.md` in the repository for the manual review status.
 
 Catalog version: 2026.11.03
 Download date: 2026-11-04

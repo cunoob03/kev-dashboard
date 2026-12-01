@@ -186,8 +186,8 @@ tools consistently select 30 distinct source rows using seed 42 and create:
 
 The worksheet compares age, due offsets, overdue flags, and deadline status
 using two automated calculation paths. The seeded rows are all overdue. The
-[validation notes](docs/validation.md) describe the pending source-row review,
-manual arithmetic checks, and deadline boundary exercise.
+[validation notes](docs/validation.md) record the reported manual review status
+and describe the evidence for grading.
 
 ## Project structure
 
