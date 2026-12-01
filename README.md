@@ -21,7 +21,15 @@ vulnerabilities, or contact remote services during normal use.
 Snapshot integrity (SHA-256):
 
 ```text
-b6e27975f6635ecfc546fbd4fd6e444ba63a07ab2abc8876229d77fe083d357d
+0e7e91681f2207c7920a338f0d2b14c67933473ecf9550153627efaaba8d2e4c
+```
+
+The release timestamp is `2026-11-03T20:00:24.8741Z`, as recorded in the JSON.
+The download date is recorded separately by the project. You can verify the
+bundled bytes from the repository root:
+
+```bash
+python -c "import hashlib; from pathlib import Path; print(hashlib.sha256(Path('data/known_exploited_vulnerabilities_2026-11-04.json').read_bytes()).hexdigest())"
 ```
 
 The frozen input makes results reproducible for grading. Changing the reference
