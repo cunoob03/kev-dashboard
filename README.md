@@ -16,13 +16,10 @@ CSV, and four charts from the bundled catalog.
 2. Set the **Reference Date** and filter by vendor, product text, ransomware
    campaign use, deadline status, or date added. The **Due-Soon Window** applies
    to the current session.
-3. Open **Prioritized Worklist** to search and download CSV or JSON. Quick
-   search narrows the worklist, both downloads, and the **CVE Inspector**.
-   The inspector shows CISA’s required action, deadline, and related notes.
-4. Use **Visual Analytics** for deadline, vendor, monthly addition, and ransomware
-   charts, plus vendor and product counts. Charts and summary cards follow the
-   sidebar filters. **Data Quality & Audit** checks the full active catalog for
-   issues such as invalid dates, missing fields, and duplicate CVE IDs.
+3. Search **Worklist** and select a row to read CISA’s recommended action
+   beneath the table. CSV and JSON include every matching row in priority order.
+4. **Analytics** summarizes the catalog selection from **Filters and data source**.
+   **Data quality** checks the full catalog. **Sorting rules** explains the order.
 
 ## Project at a glance
 

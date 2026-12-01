@@ -3,6 +3,9 @@ CISA KEV Prioritization Dashboard & Remediation Hub
 Interactive Streamlit Web Application for Defensive Vulnerability Prioritization.
 """
 
+from collections import Counter
+from html import escape
+import hashlib
 import json
 from datetime import date, datetime
 from pathlib import Path
@@ -19,8 +22,7 @@ from src.export import write_worklist_csv
 from src.filters import (
     filter_by_date_range, filter_by_due_status, filter_by_ransomware,
 )
-from src.models import VulnerabilityRecord
-from src.parser import find_data_quality_issues, load_catalog, parse_catalog
+from src.parser import find_data_quality_issues, load_catalog, parse_catalog, parse_date
 from src.plots import partial_month_note
 from src.prioritizer import PrioritizedWorklist
 
@@ -31,40 +33,59 @@ st.set_page_config(
     page_title="CISA KEV Prioritization Hub",
     page_icon="🛡️",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
-# Custom Styling (Midnight Navy / Slate Blue / Crisp Cards)
 st.markdown("""
 <style>
-    .metric-card {
-        background-color: #F6F8FB;
-        border: 1px solid #D8E0EB;
-        border-radius: 8px;
-        padding: 14px 18px;
-        box-shadow: 0 2px 4px rgba(0,0,0,0.03);
-    }
-    .badge-overdue {
-        color: #BF4545;
-        font-weight: bold;
-    }
-    .badge-due-soon {
-        color: #DD982D;
-        font-weight: bold;
-    }
-    .badge-safe {
-        color: #438B69;
-        font-weight: bold;
-    }
-    .stTabs [data-baseweb="tab-list"] {
-        gap: 8px;
-    }
-    .stTabs [data-baseweb="tab"] {
-        padding: 10px 20px;
-        font-weight: 600;
-    }
+.stMainBlockContainer {max-width: 1360px; padding-top: 3.7rem;}
+.kev-hero {display:flex; align-items:center; justify-content:space-between; gap:1rem;
+  background:linear-gradient(100deg,#102831 10%,transparent),repeating-linear-gradient(90deg,#203c43 0 1px,transparent 1px 28px),#11252d;
+  border:1px solid #315057; border-left:4px solid #62dfcd; border-radius:12px; padding:1.35rem 1.65rem; color:#edf7f4;}
+.kev-hero h1 {font:650 clamp(1.8rem,4vw,3.4rem)/1.05 system-ui; letter-spacing:-.055em; color:#edf7f4; padding:.2rem 0 .5rem;}
+.kev-hero small,.kev-trend figcaption {font:600 .72rem/1.5 ui-monospace,monospace; color:#9ac9c2;}
+.kev-hero p {margin:0; font-size:.85rem; color:#c4d7d5;}
+.kev-trend {margin:0; min-width:160px;}
+.kev-bars {height:45px; display:flex; gap:4px; align-items:flex-end; border-bottom:1px solid #73918d;}
+.kev-bars i {flex:1; background:linear-gradient(#88ecdc,#287f82); border-radius:2px 2px 0 0;}
+.kev-chip {display:inline-block; padding:.2rem .65rem; margin:0 .3rem .3rem 0; border:1px solid #44716e; border-radius:20px; font: .8rem/1.4 ui-monospace,monospace;}
+[data-testid="stDataFrame"] button[aria-label="Download as CSV"] {display:none;}
+[data-testid="stMetric"] {border-top:2px solid #478783; padding:.75rem 0;}
+@media(prefers-reduced-motion:no-preference){.kev-bars i{transform-origin:bottom; animation:kev-rise .45s ease-out;} @keyframes kev-rise{from{transform:scaleY(.1)}to{transform:scaleY(1)}}}
+.st-key-export_toolbar button[kind="primary"] p {color:#0b2524;font-weight:650;}
+@media(max-width:700px){.st-key-export_toolbar [data-testid="stHorizontalBlock"]{display:grid;grid-template-columns:1fr auto;gap:.4rem}.st-key-export_toolbar [data-testid="stColumn"]{width:auto;min-width:0}.st-key-export_toolbar [data-testid="stColumn"]:first-child{grid-column:1/-1}.kev-trend{display:none}.kev-hero{padding:.8rem 1rem}.stMainBlockContainer{padding-top:3.4rem}}
 </style>
 """, unsafe_allow_html=True)
+
+def deadline_label(days):
+    if days is None:
+        return "No deadline"
+    if days < 0:
+        return "1 day overdue" if days == -1 else f"{-days:,} days overdue"
+    if days == 0:
+        return "Due today"
+    return "Due tomorrow" if days == 1 else f"Due in {days:,} days"
+
+
+def show_chart(fig, ax):
+    fig.set_facecolor("#14232b")
+    ax.set_facecolor("#14232b")
+    for spine in ax.spines.values():
+        spine.set_color("#526971")
+    ax.tick_params(colors="#c6d6d7")
+    for label in [ax.xaxis.label, ax.yaxis.label, *ax.texts]:
+        label.set_color("#e6f0ef")
+    ax.set_axisbelow(True)
+    ax.grid(axis="y", color="#344952", linewidth=.6)
+    fig.tight_layout()
+    st.pyplot(fig)
+    plt.close(fig)
+
+
+def clear_filters():
+    st.session_state.update(vendors=[], product="", ransomware="All", deadline="All",
+                            added_from=None, added_to=None, worklist_search="")
+
 
 CISA_LIVE_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 CISA_MIRROR_URL = "https://raw.githubusercontent.com/cisagov/kev-data/develop/known_exploited_vulnerabilities.json"
@@ -109,19 +130,14 @@ if "live_catalog" not in st.session_state:
 # -----------------------------------------------------------------------------
 # Sidebar: Provenance & Filters
 # -----------------------------------------------------------------------------
-with st.sidebar:
-    st.title("🛡️ CISA KEV Hub")
-    st.caption("Defensive Prioritization & Remediation Platform")
-
-    st.markdown("---")
-    st.subheader("Data Source Mode")
-
+header = st.empty()
+with st.expander("Filters and data source"):
     sync_col1, sync_col2 = st.columns([2, 1])
     with sync_col1:
         if st.session_state.live_catalog is not None:
             st.success(f"Live feed from {st.session_state.live_catalog[0]['live_source']}")
         else:
-            st.info("📦 Bundled Frozen Snapshot")
+            st.info("Frozen CISA catalog")
 
     with sync_col2:
         if st.session_state.live_catalog is None:
@@ -160,6 +176,8 @@ with st.sidebar:
         st.stop()
 
     st.markdown("---")
+    st.caption(f"Version {raw_metadata.get('catalog_version')} · Released {(raw_metadata.get('date_released') or 'Unknown')[:10]} · Downloaded {raw_metadata.get('download_date')}")
+    st.caption(catalog_source_label)
     st.subheader("Filter Controls")
 
     # Reference Date Picker
@@ -185,26 +203,26 @@ with st.sidebar:
 
     # Unique Vendors & Products
     unique_vendors = sorted({r.vendor_project for r in all_records if r.vendor_project})
-    selected_vendors = st.multiselect("Filter by Vendor(s)", options=unique_vendors)
+    selected_vendors = st.multiselect("Filter by Vendor(s)", options=unique_vendors, key="vendors")
 
     # Product Text Search
-    product_query = st.text_input("Filter by Product", placeholder="e.g. Windows, IOS, Acrobat")
+    product_query = st.text_input("Filter by Product", key="product", placeholder="Windows, iOS, Acrobat")
 
     # Ransomware Campaign Use
     ransomware_filter = st.selectbox(
         "Ransomware Campaign Use",
-        options=["All", "Known", "Unknown"],
+        key="ransomware", options=["All", "Known", "Unknown"],
         index=0
     )
 
     # Deadline Status Filter
     due_status_filter = st.selectbox(
         "Deadline Status",
-        options=["All", "overdue", "due_soon", "not_yet_due", "no_due_date"],
+        key="deadline", options=["All", "overdue", "due_soon", "not_yet_due", "no_due_date"],
         format_func=lambda s: {
             "All": "All Statuses",
-            "overdue": "🚨 Overdue (< 0 days)",
-            "due_soon": f"⚠️ Due Soon (0–{due_soon_window} days)",
+            "overdue": "Overdue (< 0 days)",
+            "due_soon": f"Due soon (0–{due_soon_window} days)",
             "not_yet_due": f"🟢 Not Yet Due (> {due_soon_window} days)",
             "no_due_date": "⚪ No Due Date Listed",
         }.get(s, s),
@@ -215,9 +233,9 @@ with st.sidebar:
     st.markdown("**Date Added Range**")
     date_col1, date_col2 = st.columns(2)
     with date_col1:
-        start_date = st.date_input("From", value=None)
+        start_date = st.date_input("From", value=None, key="added_from")
     with date_col2:
-        end_date = st.date_input("To", value=None)
+        end_date = st.date_input("To", value=None, key="added_to")
 
 
 # -----------------------------------------------------------------------------
@@ -229,25 +247,25 @@ applied_filters = []
 # Apply Vendor Filter
 if selected_vendors:
     selected = [r for r in selected if r.vendor_project and r.vendor_project in selected_vendors]
-    applied_filters.append(f"vendor in {selected_vendors}")
+    applied_filters.append(f"Vendor · {', '.join(selected_vendors)}")
 
 # Apply Product Filter
 if product_query.strip():
     query = product_query.strip().casefold()
     selected = [r for r in selected if query in (r.product or "").casefold()]
-    applied_filters.append(f"product contains {product_query.strip()!r}")
+    applied_filters.append(f"Product · {product_query.strip()}")
 
 # Apply Ransomware Filter
 if ransomware_filter != "All":
     selected = filter_by_ransomware(selected, ransomware_filter)
-    applied_filters.append(f"ransomware = '{ransomware_filter}'")
+    applied_filters.append(f"Ransomware · {ransomware_filter}")
 
 # Apply Deadline Status Filter
 if due_status_filter != "All":
     selected = filter_by_due_status(
         selected, due_status_filter, reference_date, due_soon_days=due_soon_window
     )
-    applied_filters.append(f"due_status = '{due_status_filter}'")
+    applied_filters.append(f"Deadline · {due_status_filter.replace('_', ' ')}")
 
 # Apply Date Range Filter
 if start_date and end_date and start_date > end_date:
@@ -271,57 +289,49 @@ data_quality = find_data_quality_issues(all_records)
 # -----------------------------------------------------------------------------
 # Main Header & Provenance Status Bar
 # -----------------------------------------------------------------------------
-st.title("🛡️ CISA KEV Prioritization Dashboard")
-st.markdown("#### Defensive Vulnerability Prioritization & Audit Platform")
+release = (raw_metadata.get("date_released") or "")[:10]
+months = Counter(r.date_added.strftime("%Y-%m") for r in all_records if r.date_added)
+end_month = release[:7] if parse_date(release) else max(months, default=reference_date.strftime("%Y-%m"))
+year, month = map(int, end_month.split("-"))
+bars = []
+for offset in range(11, -1, -1):
+    y, m = divmod(year * 12 + month - 1 - offset, 12)
+    label = f"{y:04}-{m + 1:02}"
+    bars.append((label, months[label]))
+peak = max(1, max(value for _, value in bars))
+spark = "".join(f'<i title="{label}: {value} entries" style="height:{max(2, value / peak * 100):.1f}%"></i>' for label, value in bars)
+mode = "Live catalog" if st.session_state.live_catalog else "Frozen catalog"
+header.markdown(f"""
+<div class="kev-hero"><div><small>CISA / KNOWN EXPLOITED VULNERABILITIES</small>
+<h1>KEV Worklist</h1><p>{mode} · Deadlines as of {reference_date}</p></div>
+<figure class="kev-trend"><div class="kev-bars" aria-hidden="true">{spark}</div>
+<figcaption>Catalog additions · 12 months</figcaption></figure></div>
+""", unsafe_allow_html=True)
 
-provenance_col1, provenance_col2, provenance_col3, provenance_col4 = st.columns(4)
-with provenance_col1:
-    st.caption(f"**Catalog Version:** `{raw_metadata.get('catalog_version') or 'Unknown'}`")
-with provenance_col2:
-    st.caption(f"**Catalog Release:** `{(raw_metadata.get('date_released') or 'Unknown')[:10]}`")
-with provenance_col3:
-    st.caption(f"**Reference Date:** `{reference_date.isoformat()}`")
-with provenance_col4:
-    st.caption(f"**Downloaded:** `{raw_metadata.get('download_date') or 'Unknown'}`")
-    st.caption(f"**Data Mode:** `{catalog_source_label}`")
+if applied_filters or st.session_state.get("worklist_search"):
+    if applied_filters:
+        st.markdown("".join(f'<span class="kev-chip">{escape(item)}</span>' for item in applied_filters), unsafe_allow_html=True)
+    st.button("Clear filters and search", on_click=clear_filters)
 
-# -----------------------------------------------------------------------------
-# Key Metric Cards (KPIs)
-# -----------------------------------------------------------------------------
-kpi1, kpi2, kpi3, kpi4, kpi5 = st.columns(5)
-with kpi1:
-    st.metric(label="Selected Records", value=f"{stats['total']:,}", delta=f"of {len(all_records):,} Total")
-with kpi2:
-    st.metric(label="🚨 Overdue", value=f"{stats['overdue_count']:,}", delta_color="inverse")
-with kpi3:
-    st.metric(label="⚠️ Due Soon", value=f"{stats['due_soon_count']:,}", delta=f"0–{due_soon_window} days" if stats['due_soon_count'] else None)
-with kpi4:
-    st.metric(label="🎯 Ransomware Known", value=f"{stats['ransomware_known_count']:,}")
-with kpi5:
-    mean_age = f"{stats['mean_age_days']:.0f} d" if stats['mean_age_days'] is not None else "N/A"
-    median_age = f"{stats['median_age_days']:.0f} d" if stats['median_age_days'] is not None else "N/A"
-    st.metric(label="Median Catalog Age", value=median_age, delta=f"Mean: {mean_age}")
+tab_worklist, tab_charts, tab_quality, tab_docs = st.tabs(["Worklist", "Analytics", "Data quality", "Sorting rules"])
+with tab_charts:
+    st.subheader("Catalog overview")
+    st.caption("Summary of records matching the filters above.")
+    kpi1, kpi2, kpi3, kpi4, kpi5 = st.columns(5)
+    with kpi1:
+        st.metric(label="Filtered catalog", value=f"{stats['total']:,}", delta=f"of {len(all_records):,} Total")
+    with kpi2:
+        st.metric(label="Overdue", value=f"{stats['overdue_count']:,}", delta_color="inverse")
+    with kpi3:
+        st.metric(label="Due soon", value=f"{stats['due_soon_count']:,}", delta=f"0–{due_soon_window} days" if stats['due_soon_count'] else None)
+    with kpi4:
+        st.metric(label="Known ransomware use", value=f"{stats['ransomware_known_count']:,}")
+    with kpi5:
+        mean_age = f"{stats['mean_age_days']:.0f} d" if stats['mean_age_days'] is not None else "N/A"
+        median_age = f"{stats['median_age_days']:.0f} d" if stats['median_age_days'] is not None else "N/A"
+        st.metric(label="Median Catalog Age", value=median_age, delta=f"Mean: {mean_age}")
 
-st.markdown("---")
-
-# -----------------------------------------------------------------------------
-# Tabbed Navigation
-# -----------------------------------------------------------------------------
-tab_worklist, tab_charts, tab_inspector, tab_quality, tab_docs = st.tabs([
-    "📋 Prioritized Worklist",
-    "📊 Visual Analytics",
-    "🔍 CVE Inspector",
-    "🛡️ Data Quality & Audit",
-    "📖 Prioritization Policy"
-])
-
-
-# -----------------------------------------------------------------------------
-# Tab 1: Prioritized Worklist (Remediation Hub)
-# -----------------------------------------------------------------------------
 with tab_worklist:
-    st.subheader("Deterministic Remediation Worklist")
-    st.caption("Overdue first, then upcoming deadlines, then missing deadlines. Equal deadlines are ordered by oldest date added.")
 
     prioritized_records = worklist.get_records()
 
@@ -353,48 +363,23 @@ with tab_worklist:
         )
         # Build pandas DataFrame for interactive display
         table_rows = []
-        for rank, r in enumerate(matched, start=1):
+        for r in matched:
             table_rows.append({
-                "Priority": rank,
                 "CVE ID": r.cve_id or "(missing)",
-                "Vendor / Project": r.vendor_project or "(missing)",
                 "Product": r.product or "(missing)",
-                "Due Date": r.due_date.isoformat() if r.due_date else "None",
-                "Days Until Due": r.days_until_due(reference_date),
-                "Status": r.due_status(reference_date, due_soon_days=due_soon_window),
-                "Date Added": r.date_added.isoformat() if r.date_added else "None",
-                "Ransomware Use": r.known_ransomware_campaign_use or "(missing)",
+                "Deadline": deadline_label(r.days_until_due(reference_date)),
+                "Vendor": r.vendor_project or "(missing)",
+                "Due date": r.due_date,
+                "Ransomware use": r.known_ransomware_campaign_use or "(missing)",
             })
-
-        df_worklist = pd.DataFrame(table_rows)
-        st.caption(f"{len(matched):,} rows shown and included in both downloads.")
-
-        # Interactive Dataframe
-        if not matched:
-            st.info("No records match the quick search.")
-        else:
-            st.dataframe(
-                df_worklist,
-                use_container_width=True,
-                hide_index=True,
-                column_config={
-                    "Priority": st.column_config.NumberColumn("Priority", width="small"),
-                    "CVE ID": st.column_config.TextColumn("CVE ID", width="medium"),
-                    "Days Until Due": st.column_config.NumberColumn("Days Left", width="small"),
-                    "Status": st.column_config.TextColumn("Deadline Status", width="small"),
-                    "Ransomware Use": st.column_config.TextColumn("Ransomware", width="small"),
-                }
-            )
-
-        # Export Worklist Section
-        st.markdown("#### 📥 Export Prioritized Worklist")
-        export_col1, export_col2 = st.columns(2)
-
+        with st.container(key="export_toolbar"):
+            export_col0, export_col1, export_col2 = st.columns([3, 2, 1])
+        export_col0.markdown(f"**{len(matched):,} worklist results**")
         with export_col1:
             csv_buffer = io.StringIO()
             write_worklist_csv(download_worklist, csv_buffer)
             st.download_button(
-                label="Download Prioritized Worklist (CSV)",
+                label=f"Download CSV · {len(matched):,} rows", type="primary",
                 data=csv_buffer.getvalue().encode("utf-8"),
                 file_name=f"prioritized_worklist_{reference_date}.csv",
                 mime="text/csv",
@@ -422,7 +407,7 @@ with tab_worklist:
                 indent=2
             )
             st.download_button(
-                label="Download Worklist (JSON)",
+                label="JSON",
                 data=json_export.encode("utf-8"),
                 file_name=f"prioritized_worklist_{reference_date}.json",
                 mime="application/json"
@@ -430,61 +415,76 @@ with tab_worklist:
 
 
 # -----------------------------------------------------------------------------
+        if matched:
+            st.caption("Earliest overdue deadlines first. Select a row to see the required action.")
+            selection_id = hashlib.sha256(repr((catalog_source_label, raw_metadata.get("catalog_version"), search_filter, reference_date, due_soon_window)).encode()).hexdigest()
+            selection = st.dataframe(
+                pd.DataFrame(table_rows), hide_index=True, height=310,
+                column_config={"CVE ID": st.column_config.TextColumn(width=130),
+                               "Product": st.column_config.TextColumn(width=92),
+                               "Deadline": st.column_config.TextColumn(width=140)},
+                key=f"worklist_{selection_id}", on_select="rerun", selection_mode="single-row",
+            )
+            indices = selection.selection.rows
+            record = matched[indices[0]] if indices and indices[0] < len(matched) else matched[0]
+            with st.container(border=True):
+                st.caption(f"{record.cve_id or 'Missing CVE'} · {deadline_label(record.days_until_due(reference_date))}")
+                st.subheader(record.vulnerability_name or record.product or "Record details")
+                st.write(f"{record.vendor_project or 'Unknown vendor'} · {record.product or 'Unknown product'}")
+                st.markdown("**What CISA recommends**")
+                st.write(record.required_action or "No required action recorded.")
+                with st.expander("Technical details"):
+                    st.write(record.short_description or "No description available.")
+                    st.write(f"Added {record.date_added} · Due {record.due_date} · Ransomware use {record.known_ransomware_campaign_use or 'Unknown'}")
+                    st.write("Weaknesses: " + (", ".join(record.cwes or []) or "Unspecified"))
+                    if record.notes:
+                        st.write(record.notes)
+        else:
+            st.info("No matches. Try a shorter search or clear the filters.")
+
 # Tab 2: Visual Analytics
 # -----------------------------------------------------------------------------
 with tab_charts:
-    st.subheader("Analytical Visualizations")
-    st.caption("Charts and counts use the sidebar filters.")
-    st.info("💡 **Defensive Security Principle: 'Counts ≠ Risk'**\n\nHigh vendor or product counts reflect broad catalog tracking, transparent vulnerability disclosure, and market adoption—not poor security posture or an organization's specific exposure.")
+    st.caption("Counts describe catalog presence. Organizational risk also depends on the systems you use and their exposure.")
 
     chart_col1, chart_col2 = st.columns(2)
 
     with chart_col1:
-        st.markdown("##### 1. Deadlines at Reference Date")
+        st.markdown("##### Deadlines at Reference Date")
         st.caption(f"Records without a due date: {stats['no_due_date_count']}")
         fig1, ax1 = plt.subplots(figsize=(8, 5))
-        fig1.set_facecolor("#f6f8fb")
-        ax1.set_facecolor("#f6f8fb")
         counts = [stats["overdue_count"], stats["due_soon_count"], stats["not_yet_due_count"]]
         labels = ["Overdue (<0d)", f"Due Soon (0–{due_soon_window}d)", f"Not Yet Due (>{due_soon_window}d)"]
-        colors = ["#bf4545", "#dd982d", "#438b69"]
+        colors = ["#ea8a77", "#eabe73", "#438b69"]
         bars = ax1.bar(labels, counts, color=colors)
         ax1.bar_label(bars, padding=3)
         ax1.spines[["top", "right"]].set_visible(False)
         ax1.set_ylabel("Records")
-        ax1.set_title(f"Status at {reference_date}", fontweight="bold", loc="left")
-        fig1.tight_layout()
-        st.pyplot(fig1)
-        plt.close(fig1)
+        st.caption(f"{counts[0]:,} catalog deadlines have passed. {counts[1]:,} fall within the due-soon window.")
+        show_chart(fig1, ax1)
 
     with chart_col2:
-        st.markdown("##### 2. Top 10 Vendors by Catalog Presence")
+        st.markdown("##### Top 10 Vendors by Catalog Presence")
         vendors = count_by_vendor(selected)
         fig2, ax2 = plt.subplots(figsize=(8, 5))
-        fig2.set_facecolor("#f6f8fb")
-        ax2.set_facecolor("#f6f8fb")
         top_items = sorted(vendors.items(), key=lambda item: (-item[1], item[0]))[:10]
         if top_items:
             names, counts_v = zip(*top_items)
-            bars2 = ax2.barh(names, counts_v, color="#3979a6")
+            st.caption(f"{names[0]} leads this selection with {counts_v[0]:,} entries.")
+            bars2 = ax2.barh(names, counts_v, color="#62c4b7")
             ax2.bar_label(bars2, padding=3)
             ax2.invert_yaxis()
             ax2.spines[["top", "right"]].set_visible(False)
             ax2.set_xlabel("Vulnerabilities")
-            ax2.set_title("Top Vendors (Counts != Risk)", fontweight="bold", loc="left")
-        fig2.tight_layout()
-        st.pyplot(fig2)
-        plt.close(fig2)
+        show_chart(fig2, ax2)
 
     chart_col3, chart_col4 = st.columns(2)
 
     with chart_col3:
-        st.markdown("##### 3. Monthly Addition Trend")
+        st.markdown("##### Monthly Addition Trend")
         if note := partial_month_note(raw_metadata):
             st.caption(note)
         fig3, ax3 = plt.subplots(figsize=(8, 5))
-        fig3.set_facecolor("#f6f8fb")
-        ax3.set_facecolor("#f6f8fb")
         dated_records = [r for r in selected if r.date_added]
         if dated_records:
             monthly_counts = {}
@@ -492,33 +492,27 @@ with tab_charts:
                 month_key = r.date_added.strftime("%Y-%m")
                 monthly_counts[month_key] = monthly_counts.get(month_key, 0) + 1
             sorted_months = sorted(monthly_counts.keys())
-            ax3.plot(sorted_months, [monthly_counts[m] for m in sorted_months], marker="o", color="#3979a6", linewidth=2)
+            busiest = max(sorted_months, key=monthly_counts.get)
+            st.caption(f"The largest monthly count is {monthly_counts[busiest]:,} in {busiest}.")
+            ax3.plot(sorted_months, [monthly_counts[m] for m in sorted_months], marker="o", color="#62c4b7", linewidth=2)
             ax3.spines[["top", "right"]].set_visible(False)
             ax3.set_xticks(range(0, len(sorted_months), max(1, len(sorted_months)//6)))
             ax3.tick_params(axis='x', rotation=35)
             ax3.set_ylabel("Additions")
-            ax3.set_title("KEV Additions by Month", fontweight="bold", loc="left")
-        fig3.tight_layout()
-        st.pyplot(fig3)
-        plt.close(fig3)
+        show_chart(fig3, ax3)
 
     with chart_col4:
-        st.markdown("##### 4. Known vs Unknown Ransomware Use")
+        st.markdown("##### Known vs Unknown Ransomware Use")
         fig4, ax4 = plt.subplots(figsize=(8, 5))
-        fig4.set_facecolor("#f6f8fb")
-        ax4.set_facecolor("#f6f8fb")
         rw_known = sum(1 for r in selected if r.known_ransomware_campaign_use == "Known")
         rw_unknown = sum(1 for r in selected if r.known_ransomware_campaign_use == "Unknown")
         rw_other = len(selected) - rw_known - rw_unknown
-        st.caption(f"Unknown means unconfirmed use. Missing or other values: {rw_other}.")
-        rw_bars = ax4.bar(["Known Campaign Use", "Unknown / Unconfirmed"], [rw_known, rw_unknown], color=["#bf4545", "#3979a6"])
+        st.caption(f"{rw_known:,} entries have confirmed campaign use. Unknown means unconfirmed use. Missing or other values: {rw_other}.")
+        rw_bars = ax4.bar(["Known Campaign Use", "Unknown / Unconfirmed"], [rw_known, rw_unknown], color=["#ea8a77", "#62c4b7"])
         ax4.bar_label(rw_bars, padding=3)
         ax4.spines[["top", "right"]].set_visible(False)
         ax4.set_ylabel("Records")
-        ax4.set_title("Ransomware Associations", fontweight="bold", loc="left")
-        fig4.tight_layout()
-        st.pyplot(fig4)
-        plt.close(fig4)
+        show_chart(fig4, ax4)
 
 
     with st.expander("Vendor and product counts"):
@@ -535,56 +529,6 @@ with tab_charts:
                     )
                 else:
                     st.info(f"No {label.lower()} counts for this selection.")
-
-
-# -----------------------------------------------------------------------------
-# Tab 3: CVE Inspector
-# -----------------------------------------------------------------------------
-with tab_inspector:
-    st.subheader("Individual Vulnerability Inspector")
-    st.caption("Deep-dive into CISA's required remediation actions, technical notes, and CWE weakness classifications.")
-
-    if not matched:
-        st.info("No records to inspect.")
-    else:
-        if st.session_state.get("inspected_worklist_index", 0) >= len(matched):
-            st.session_state.inspected_worklist_index = 0
-        record_index = st.selectbox(
-            "Select a record from the worklist",
-            options=range(len(matched)),
-            key="inspected_worklist_index",
-            format_func=lambda i: (
-                f"{i + 1}. {matched[i].cve_id or '(missing CVE ID)'} — "
-                f"{matched[i].vendor_project or 'Unknown'} ({matched[i].product or 'Unknown'})"
-            ),
-        )
-        inspected_record = matched[record_index]
-
-        st.markdown(f"### {inspected_record.cve_id}: {inspected_record.vulnerability_name or 'No Title'}")
-
-        detail_col1, detail_col2 = st.columns([2, 1])
-
-        with detail_col1:
-            st.markdown("**Vulnerability Description:**")
-            st.write(inspected_record.short_description or "No description provided.")
-
-            st.markdown("**🛡️ CISA Required Action (Remediation Mandate):**")
-            st.success(inspected_record.required_action or "No action recorded.")
-
-            if inspected_record.notes:
-                st.markdown("**Technical Notes:**")
-                st.info(inspected_record.notes)
-
-        with detail_col2:
-            st.markdown("##### Lifecycle & Status")
-            st.write(f"**Vendor / Project:** `{inspected_record.vendor_project}`")
-            st.write(f"**Affected Product:** `{inspected_record.product}`")
-            st.write(f"**Date Added to KEV:** `{inspected_record.date_added}`")
-            st.write(f"**CISA Due Date:** `{inspected_record.due_date}`")
-            st.write(f"**Days Until Due:** `{inspected_record.days_until_due(reference_date)}`")
-            st.write(f"**Current Status:** `{inspected_record.due_status(reference_date, due_soon_days=due_soon_window)}`")
-            st.write(f"**Ransomware Use:** `{inspected_record.known_ransomware_campaign_use}`")
-            st.write(f"**Weakness (CWEs):** `{', '.join(inspected_record.cwes) if inspected_record.cwes else 'None'}`")
 
 
 # -----------------------------------------------------------------------------
