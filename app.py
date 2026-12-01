@@ -7,6 +7,7 @@ from collections import Counter
 from html import escape
 import hashlib
 import json
+import re
 from datetime import date, datetime
 from pathlib import Path
 import io
@@ -42,6 +43,7 @@ st.markdown("""
  background-color:#122428;background-image:repeating-linear-gradient(90deg,transparent 0 39px,#244043 40px)}
 .st-key-briefing h1 {font:620 clamp(1.7rem,3vw,2.9rem)/1.08 system-ui;letter-spacing:-.035em;color:#f3f3e9;padding:.22rem 0}
 .kev-source {font:600 .72rem/1.4 ui-monospace,monospace;letter-spacing:.09em;color:#a7d6ce}
+@media(min-width:701px){.st-key-briefing [data-testid="stColumn"]:first-child{position:relative;top:-.45rem}}
 .kev-date {font-size:.88rem;color:#c3d2d0}
 .st-key-deadline_focus button {background:#182b2c;border:1px solid #877751;color:#ffcf83;width:100%;padding:.55rem 1rem}
 .st-key-deadline_focus button p {font-weight:600}
@@ -59,6 +61,8 @@ st.markdown("""
 @media(max-width:700px){
  .st-key-desktop_records {display:none}
  .st-key-mobile_records {display:flex}
+ .st-key-mobile_records summary em {display:block;font-style:normal;color:#b4c6c3;font-size:.85rem}
+ .st-key-mobile_records summary p {overflow-wrap:anywhere}
  .st-key-briefing {padding:.8rem 1rem}
  .st-key-deadline_focus button strong {font-size:1.45rem}
  .st-key-export_toolbar [data-testid="stHorizontalBlock"] {flex-wrap:nowrap;align-items:center}
@@ -293,13 +297,6 @@ if ransomware_filter != "All":
     selected = filter_by_ransomware(selected, ransomware_filter)
     applied_filters.append(f"Ransomware · {ransomware_filter}")
 
-# Apply Deadline Status Filter
-if due_status_filter != "All":
-    selected = filter_by_due_status(
-        selected, due_status_filter, reference_date, due_soon_days=due_soon_window
-    )
-    applied_filters.append(f"Deadline · {due_status_filter.replace('_', ' ')}")
-
 # Apply Date Range Filter
 if start_date and end_date and start_date > end_date:
     st.error("Choose a From date on or before the To date.")
@@ -307,6 +304,23 @@ if start_date and end_date and start_date > end_date:
 if start_date or end_date:
     selected = filter_by_date_range(selected, start_date, end_date)
     applied_filters.append(f"date_added between {start_date or 'any'} and {end_date or 'any'}")
+
+def matches_search(record, keyword):
+    return any(keyword in (value or "").casefold() for value in (
+        record.cve_id, record.vendor_project, record.product, record.short_description,
+    ))
+
+
+keyword = st.session_state.get("worklist_search", "").strip().casefold()
+due_soon_records = filter_by_due_status(selected, "due_soon", reference_date, due_soon_days=due_soon_window)
+due_count = sum(matches_search(record, keyword) for record in due_soon_records) if keyword else len(due_soon_records)
+
+# Apply Deadline Status Filter
+if due_status_filter != "All":
+    selected = filter_by_due_status(
+        selected, due_status_filter, reference_date, due_soon_days=due_soon_window
+    )
+    applied_filters.append(f"Deadline · {due_status_filter.replace('_', ' ')}")
 
 # Build Prioritized Worklist Object
 worklist_metadata = dict(raw_metadata)
@@ -323,12 +337,10 @@ data_quality = find_data_quality_issues(all_records)
 # Main Header & Provenance Status Bar
 # -----------------------------------------------------------------------------
 def show_due_soon():
-    clear_filters()
     st.session_state.deadline = "due_soon"
     st.session_state.catalog_tab = "Worklist"
 
 
-due_count = len(filter_by_due_status(all_records, "due_soon", reference_date, due_soon_days=due_soon_window))
 mode = "Live catalog" if st.session_state.live_catalog else "Frozen snapshot"
 with header:
     title_col, focus_col = st.columns([3, 1.45], vertical_alignment="center")
@@ -341,7 +353,7 @@ with header:
 """, unsafe_allow_html=True)
     with focus_col.container(key="deadline_focus"):
         st.button(f"**{due_count:,}** due within {due_soon_window} days →", on_click=show_due_soon,
-                  help="Show all catalog entries due in this window and clear other filters.")
+                  help="Show matching entries due in this window.")
 
 if applied_filters or st.session_state.get("worklist_search"):
     if applied_filters:
@@ -370,24 +382,18 @@ with tab_worklist:
 
     prioritized_records = worklist.get_records()
 
+    search_kw = st.text_input(
+        "Search the worklist",
+        placeholder="CVE ID, vendor, product, or description",
+        key="worklist_search",
+    )
     matched = prioritized_records
     if not prioritized_records:
         st.warning("No vulnerability records match the selected filter criteria.")
     else:
         # Quick Search inside filtered table
-        search_kw = st.text_input(
-            "Search the worklist",
-            placeholder="CVE ID, vendor, product, or description",
-            key="worklist_search",
-        )
         if search_kw.strip():
-            keyword = search_kw.strip().casefold()
-            matched = [
-                r for r in prioritized_records
-                if any(keyword in (value or "").casefold() for value in (
-                    r.cve_id, r.vendor_project, r.product, r.short_description,
-                ))
-            ]
+            matched = [record for record in prioritized_records if matches_search(record, keyword)]
             search_filter = [*applied_filters, f"quick search = {search_kw.strip()!r}"]
         else:
             matched = prioritized_records
@@ -456,7 +462,7 @@ with tab_worklist:
         if matched:
             selection_id = hashlib.sha256(repr((catalog_source_label, raw_metadata.get("catalog_version"), search_filter, reference_date, due_soon_window)).encode()).hexdigest()
             with st.container(key="desktop_records"):
-                st.caption("Earliest overdue deadlines first · Select a record for CISA’s action")
+                st.caption("Sorted by deadline · Select a record for CISA’s action")
                 grid, detail = st.columns([1.9, 1], gap="medium")
                 selection = grid.dataframe(
                     pd.DataFrame(table_rows), hide_index=True, height=310,
@@ -478,9 +484,13 @@ with tab_worklist:
                     page = st.number_input("Results page", 1, pages, key=f"page_{selection_id}_{search_kw}")
                 start = (page - 1) * page_size
                 for item in matched[start:start + page_size]:
-                    with records_area.expander(f"{item.cve_id} · {deadline_label(item.days_until_due(reference_date))}"):
+                    vendor = item.vendor_project or "Unknown vendor"
+                    product = item.product or "Unknown product"
+                    # Escape Markdown punctuation from catalog names inside the subtitle.
+                    subtitle = re.sub(r"([\\`*_{}\[\]()<>#+.!|~-])", r"\\\1", f"{vendor} · {product}")
+                    label = f"{item.cve_id or 'Missing CVE'} · {deadline_label(item.days_until_due(reference_date))}"
+                    with records_area.expander(f"{label} *{subtitle}*"):
                         render_record(item, reference_date)
-                    records_area.caption(f"{item.vendor_project or 'Unknown vendor'} · {item.product or 'Unknown product'}")
         else:
             st.info("No matching entries.")
             st.button("Clear search", on_click=lambda: st.session_state.update(worklist_search=""))

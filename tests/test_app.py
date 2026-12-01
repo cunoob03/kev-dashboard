@@ -53,12 +53,15 @@ class AppTests(unittest.TestCase):
 
     def test_deadline_shortcut_opens_the_matching_worklist(self):
         app = self.run_app()
-        app.text_input(key="worklist_search").set_value("no match here").run()
+        app.text_input(key="worklist_search").set_value("CVE-2026-41709").run()
+        due_vendor = app.dataframe[0].value.iloc[0]["Vendor"]
+        app.multiselect(key="vendors").set_value([due_vendor]).run()
         next(b for b in app.button if "due within" in b.label).click().run()
         self.assertFalse(app.exception)
-        self.assertEqual(len(app.dataframe[0].value), 5)
+        self.assertEqual(list(app.dataframe[0].value["CVE ID"]), ["CVE-2026-41709"])
         self.assertEqual(app.session_state["catalog_tab"], "Worklist")
-        self.assertEqual(app.session_state["worklist_search"], "")
+        self.assertEqual(app.session_state["worklist_search"], "CVE-2026-41709")
+        self.assertEqual(app.session_state["vendors"], [due_vendor])
 
     def test_reversed_range_stops_with_actionable_error(self):
         app = self.run_app()
