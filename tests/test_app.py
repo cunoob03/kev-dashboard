@@ -51,6 +51,15 @@ class AppTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(len(app.dataframe[0].value), 1767)
 
+    def test_deadline_shortcut_opens_the_matching_worklist(self):
+        app = self.run_app()
+        app.text_input(key="worklist_search").set_value("no match here").run()
+        next(b for b in app.button if "due within" in b.label).click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.dataframe[0].value), 5)
+        self.assertEqual(app.session_state["catalog_tab"], "Worklist")
+        self.assertEqual(app.session_state["worklist_search"], "")
+
     def test_reversed_range_stops_with_actionable_error(self):
         app = self.run_app()
         fields = {widget.label: widget for widget in app.date_input}
@@ -82,15 +91,15 @@ class AppTests(unittest.TestCase):
 
         app = self.run_app()
         with patch("requests.get", side_effect=[forbidden, invalid, forbidden, valid]) as request:
-            app.button[0].click().run()
+            next(b for b in app.button if b.label == "Fetch Live").click().run()
             self.assertFalse(app.exception)
             self.assertIn("Still using the bundled snapshot", app.error[0].value)
             self.assertEqual(app.metric[0].value, "1,767")
-            app.button[0].click().run()
+            next(b for b in app.button if b.label == "Fetch Live").click().run()
             self.assertFalse(app.exception)
             self.assertEqual(app.metric[0].value, "1")
             self.assertTrue(any("GitHub mirror" in message.value for message in app.success))
             self.assertEqual(request.call_count, 4)
-        app.button[0].click().run()
+        next(b for b in app.button if b.label == "Reset Frozen").click().run()
         self.assertFalse(app.exception)
         self.assertEqual(app.metric[0].value, "1,767")

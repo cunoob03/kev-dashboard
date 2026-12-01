@@ -21,7 +21,7 @@ from src.export import write_worklist_csv
 from src.filters import (
     filter_by_date_range, filter_by_due_status, filter_by_ransomware,
 )
-from src.parser import find_data_quality_issues, load_catalog, parse_catalog, parse_date
+from src.parser import find_data_quality_issues, load_catalog, parse_catalog
 from src.plots import partial_month_note
 from src.prioritizer import PrioritizedWorklist
 
@@ -37,22 +37,34 @@ st.set_page_config(
 
 st.markdown("""
 <style>
-.stMainBlockContainer {max-width: 1360px; padding-top: 3.7rem;}
-.kev-hero {display:flex; align-items:center; justify-content:space-between; gap:1rem;
-  background:linear-gradient(100deg,#102831 10%,transparent),repeating-linear-gradient(90deg,#203c43 0 1px,transparent 1px 28px),#11252d;
-  border:1px solid #315057; border-left:4px solid #62dfcd; border-radius:12px; padding:1.35rem 1.65rem; color:#edf7f4;}
-.kev-hero h1 {font:650 clamp(1.8rem,4vw,3.4rem)/1.05 system-ui; letter-spacing:-.055em; color:#edf7f4; padding:.2rem 0 .5rem;}
-.kev-hero small,.kev-trend figcaption {font:600 .72rem/1.5 ui-monospace,monospace; color:#9ac9c2;}
-.kev-hero p {margin:0; font-size:.85rem; color:#c4d7d5;}
-.kev-trend {margin:0; min-width:160px;}
-.kev-bars {height:45px; display:flex; gap:4px; align-items:flex-end; border-bottom:1px solid #73918d;}
-.kev-bars i {flex:1; background:linear-gradient(#88ecdc,#287f82); border-radius:2px 2px 0 0;}
-.kev-chip {display:inline-block; padding:.2rem .65rem; margin:0 .3rem .3rem 0; border:1px solid #44716e; border-radius:20px; font: .8rem/1.4 ui-monospace,monospace;}
-[data-testid="stDataFrame"] button[aria-label="Download as CSV"] {display:none;}
-[data-testid="stMetric"] {border-top:2px solid #478783; padding:.75rem 0;}
-@media(prefers-reduced-motion:no-preference){.kev-bars i{transform-origin:bottom; animation:kev-rise .45s ease-out;} @keyframes kev-rise{from{transform:scaleY(.1)}to{transform:scaleY(1)}}}
-.st-key-export_toolbar button[kind="primary"] p {color:#0b2524;font-weight:650;}
-@media(max-width:700px){.st-key-export_toolbar [data-testid="stHorizontalBlock"]{display:grid;grid-template-columns:1fr auto;gap:.4rem}.st-key-export_toolbar [data-testid="stColumn"]{width:auto;min-width:0}.st-key-export_toolbar [data-testid="stColumn"]:first-child{grid-column:1/-1}.kev-trend{display:none}.kev-hero{padding:.8rem 1rem}.stMainBlockContainer{padding-top:3.4rem}}
+.stMainBlockContainer {max-width:1440px;padding-top:3.2rem}
+.st-key-briefing {position:relative;isolation:isolate;overflow:hidden;padding:1rem 1.4rem;border-block:1px solid #39504f;
+ background-color:#122428;background-image:repeating-linear-gradient(90deg,transparent 0 39px,#244043 40px)}
+.st-key-briefing h1 {font:620 clamp(1.7rem,3vw,2.9rem)/1.08 system-ui;letter-spacing:-.035em;color:#f3f3e9;padding:.22rem 0}
+.kev-source {font:600 .72rem/1.4 ui-monospace,monospace;letter-spacing:.09em;color:#a7d6ce}
+.kev-date {font-size:.88rem;color:#c3d2d0}
+.st-key-deadline_focus button {background:#182b2c;border:1px solid #877751;color:#ffcf83;width:100%;padding:.55rem 1rem}
+.st-key-deadline_focus button p {font-weight:600}
+.st-key-deadline_focus button strong {font:560 2.5rem/1 ui-monospace,monospace;vertical-align:middle;margin-right:.4rem}
+.kev-chip {display:inline-block;padding:.2rem .6rem;margin:.2rem;border:1px solid #54706d;border-radius:4px}
+[data-testid="stDataFrame"] button[aria-label="Download as CSV"] {display:none}
+[data-testid="stMetric"] {border-top:1px solid #526766;padding:.65rem 0}
+.st-key-mobile_records {display:none}
+@media(prefers-reduced-motion:no-preference){
+ .kev-entrance::after {content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 34%,#94e8d21a 49%,transparent 64%);animation:kev-sweep .9s ease-out both}
+ @keyframes kev-sweep {from{transform:translateX(-100%)}to{transform:translateX(100%);opacity:0}}
+ .kev-record-title {animation:kev-detail .16s ease-out}
+ @keyframes kev-detail {from{opacity:.65;transform:translateY(3px)}}
+}
+@media(max-width:700px){
+ .st-key-desktop_records {display:none}
+ .st-key-mobile_records {display:flex}
+ .st-key-briefing {padding:.8rem 1rem}
+ .st-key-deadline_focus button strong {font-size:1.45rem}
+ .st-key-export_toolbar [data-testid="stHorizontalBlock"] {flex-wrap:nowrap;align-items:center}
+ .st-key-export_toolbar [data-testid="stColumn"]:first-child {flex:1;min-width:0}
+ .st-key-export_toolbar [data-testid="stColumn"]:last-child {flex:0 0 5.5rem;min-width:5.5rem}
+}
 </style>
 """, unsafe_allow_html=True)
 
@@ -64,6 +76,20 @@ def deadline_label(days):
     if days == 0:
         return "Due today"
     return "Due tomorrow" if days == 1 else f"Due in {days:,} days"
+
+
+def render_record(record, reference_date):
+    st.caption(f"{record.cve_id or 'Missing CVE'} · {deadline_label(record.days_until_due(reference_date))}")
+    title = escape(record.vulnerability_name or record.product or "Record details")
+    st.markdown(f'<h3 class="kev-record-title">{title}</h3>', unsafe_allow_html=True)
+    st.markdown("**What CISA recommends**")
+    st.write(record.required_action or "No required action recorded.")
+    with st.expander("Technical details"):
+        st.write(record.short_description or "No description available.")
+        st.write(f"Added {record.date_added} · Due {record.due_date} · Ransomware use {record.known_ransomware_campaign_use or 'Unknown'}")
+        st.write("Weaknesses: " + (", ".join(record.cwes or []) or "Unspecified"))
+        if record.notes:
+            st.write(record.notes)
 
 
 def count_chart(items, category, *, palette=None):
@@ -135,8 +161,9 @@ if "live_catalog" not in st.session_state:
 # -----------------------------------------------------------------------------
 # Sidebar: Provenance & Filters
 # -----------------------------------------------------------------------------
-header = st.empty()
+header = st.container(key="briefing")
 with st.expander("Filters and data source"):
+    filter_fields = st.container()
     sync_col1, sync_col2 = st.columns([2, 1])
     with sync_col1:
         if st.session_state.live_catalog is not None:
@@ -183,7 +210,7 @@ with st.expander("Filters and data source"):
     st.markdown("---")
     st.caption(f"Version {raw_metadata.get('catalog_version')} · Released {(raw_metadata.get('date_released') or 'Unknown')[:10]} · Downloaded {raw_metadata.get('download_date')}")
     st.caption(catalog_source_label)
-    st.subheader("Filter Controls")
+    st.subheader("Deadline settings")
 
     # Reference Date Picker
     default_ref = config.DEFAULT_REFERENCE_DATE
@@ -206,33 +233,34 @@ with st.expander("Filters and data source"):
         help="Days from reference date considered 'Due Soon' (inclusive)."
     )
 
-    # Unique Vendors & Products
-    unique_vendors = sorted({r.vendor_project for r in all_records if r.vendor_project})
-    selected_vendors = st.multiselect("Filter by Vendor(s)", options=unique_vendors, key="vendors")
+    with filter_fields:
+        # Unique Vendors & Products
+        unique_vendors = sorted({r.vendor_project for r in all_records if r.vendor_project})
+        selected_vendors = st.multiselect("Filter by Vendor(s)", options=unique_vendors, key="vendors")
 
-    # Product Text Search
-    product_query = st.text_input("Filter by Product", key="product", placeholder="Windows, iOS, Acrobat")
+        # Product Text Search
+        product_query = st.text_input("Filter by Product", key="product", placeholder="Windows, iOS, Acrobat")
 
-    # Ransomware Campaign Use
-    ransomware_filter = st.selectbox(
-        "Ransomware Campaign Use",
-        key="ransomware", options=["All", "Known", "Unknown"],
-        index=0
-    )
+        # Ransomware Campaign Use
+        ransomware_filter = st.selectbox(
+            "Ransomware Campaign Use",
+            key="ransomware", options=["All", "Known", "Unknown"],
+            index=0
+        )
 
-    # Deadline Status Filter
-    due_status_filter = st.selectbox(
-        "Deadline Status",
-        key="deadline", options=["All", "overdue", "due_soon", "not_yet_due", "no_due_date"],
-        format_func=lambda s: {
-            "All": "All Statuses",
-            "overdue": "Overdue (< 0 days)",
-            "due_soon": f"Due soon (0–{due_soon_window} days)",
-            "not_yet_due": f"🟢 Not Yet Due (> {due_soon_window} days)",
-            "no_due_date": "⚪ No Due Date Listed",
-        }.get(s, s),
-        index=0
-    )
+        # Deadline Status Filter
+        due_status_filter = st.selectbox(
+            "Deadline Status",
+            key="deadline", options=["All", "overdue", "due_soon", "not_yet_due", "no_due_date"],
+            format_func=lambda s: {
+                "All": "All Statuses",
+                "overdue": "Overdue (< 0 days)",
+                "due_soon": f"Due soon (0–{due_soon_window} days)",
+                "not_yet_due": f"Upcoming (> {due_soon_window} days)",
+                "no_due_date": "Missing due date",
+            }.get(s, s),
+            index=0
+        )
 
     # Date Added Range
     st.markdown("**Date Added Range**")
@@ -294,31 +322,33 @@ data_quality = find_data_quality_issues(all_records)
 # -----------------------------------------------------------------------------
 # Main Header & Provenance Status Bar
 # -----------------------------------------------------------------------------
-release = (raw_metadata.get("date_released") or "")[:10]
-months = Counter(r.date_added.strftime("%Y-%m") for r in all_records if r.date_added)
-end_month = release[:7] if parse_date(release) else max(months, default=reference_date.strftime("%Y-%m"))
-year, month = map(int, end_month.split("-"))
-bars = []
-for offset in range(11, -1, -1):
-    y, m = divmod(year * 12 + month - 1 - offset, 12)
-    label = f"{y:04}-{m + 1:02}"
-    bars.append((label, months[label]))
-peak = max(1, max(value for _, value in bars))
-spark = "".join(f'<i title="{label}: {value} entries" style="height:{max(2, value / peak * 100):.1f}%"></i>' for label, value in bars)
-mode = "Live catalog" if st.session_state.live_catalog else "Frozen catalog"
-header.markdown(f"""
-<div class="kev-hero"><div><small>CISA / KNOWN EXPLOITED VULNERABILITIES</small>
-<h1>KEV Worklist</h1><p>{mode} · Deadlines as of {reference_date}</p></div>
-<figure class="kev-trend"><div class="kev-bars" aria-hidden="true">{spark}</div>
-<figcaption>Catalog additions · 12 months</figcaption></figure></div>
+def show_due_soon():
+    clear_filters()
+    st.session_state.deadline = "due_soon"
+    st.session_state.catalog_tab = "Worklist"
+
+
+due_count = len(filter_by_due_status(all_records, "due_soon", reference_date, due_soon_days=due_soon_window))
+mode = "Live catalog" if st.session_state.live_catalog else "Frozen snapshot"
+with header:
+    title_col, focus_col = st.columns([3, 1.45], vertical_alignment="center")
+    entrance = "" if st.session_state.get("briefing_seen") else '<span class="kev-entrance" aria-hidden="true"></span>'
+    st.session_state.briefing_seen = True
+    title_col.markdown(f"""
+{entrance}<div class="kev-source">CISA / KEV CATALOG</div>
+<h1>Known Exploited Vulnerabilities</h1>
+<div class="kev-date">{mode} · Deadlines as of {reference_date:%d %b %Y}</div>
 """, unsafe_allow_html=True)
+    with focus_col.container(key="deadline_focus"):
+        st.button(f"**{due_count:,}** due within {due_soon_window} days →", on_click=show_due_soon,
+                  help="Show all catalog entries due in this window and clear other filters.")
 
 if applied_filters or st.session_state.get("worklist_search"):
     if applied_filters:
         st.markdown("".join(f'<span class="kev-chip">{escape(item)}</span>' for item in applied_filters), unsafe_allow_html=True)
     st.button("Clear filters and search", on_click=clear_filters)
 
-tab_worklist, tab_charts, tab_quality, tab_docs = st.tabs(["Worklist", "Analytics", "Data quality", "Sorting rules"])
+tab_worklist, tab_charts, tab_quality, tab_docs = st.tabs(["Worklist", "Analytics", "Data quality", "Sorting rules"], key="catalog_tab", on_change="rerun")
 with tab_charts:
     st.subheader("Catalog overview")
     st.caption("Summary of records matching the filters above.")
@@ -378,13 +408,16 @@ with tab_worklist:
                 "Ransomware use": r.known_ransomware_campaign_use or "(missing)",
             })
         with st.container(key="export_toolbar"):
-            export_col0, export_col1, export_col2 = st.columns([3, 2, 1])
+            export_col0, export_col = st.columns([5, 1], vertical_alignment="center")
+            with export_col.popover("Export", disabled=not matched):
+                export_col1 = st.container()
+                export_col2 = st.container()
         export_col0.markdown(f"**{len(matched):,} worklist results**")
         with export_col1:
             csv_buffer = io.StringIO()
             write_worklist_csv(download_worklist, csv_buffer)
             st.download_button(
-                label=f"Download CSV · {len(matched):,} rows", type="primary",
+                label=f"Download CSV · {len(matched):,} rows", type="secondary",
                 data=csv_buffer.getvalue().encode("utf-8"),
                 file_name=f"prioritized_worklist_{reference_date}.csv",
                 mime="text/csv",
@@ -421,31 +454,36 @@ with tab_worklist:
 
 # -----------------------------------------------------------------------------
         if matched:
-            st.caption("Earliest overdue deadlines first. Select a row to see the required action.")
             selection_id = hashlib.sha256(repr((catalog_source_label, raw_metadata.get("catalog_version"), search_filter, reference_date, due_soon_window)).encode()).hexdigest()
-            selection = st.dataframe(
-                pd.DataFrame(table_rows), hide_index=True, height=310,
-                column_config={"CVE ID": st.column_config.TextColumn(width=130),
-                               "Product": st.column_config.TextColumn(width=92),
-                               "Deadline": st.column_config.TextColumn(width=140)},
-                key=f"worklist_{selection_id}", on_select="rerun", selection_mode="single-row",
-            )
-            indices = selection.selection.rows
-            record = matched[indices[0]] if indices and indices[0] < len(matched) else matched[0]
-            with st.container(border=True):
-                st.caption(f"{record.cve_id or 'Missing CVE'} · {deadline_label(record.days_until_due(reference_date))}")
-                st.subheader(record.vulnerability_name or record.product or "Record details")
-                st.write(f"{record.vendor_project or 'Unknown vendor'} · {record.product or 'Unknown product'}")
-                st.markdown("**What CISA recommends**")
-                st.write(record.required_action or "No required action recorded.")
-                with st.expander("Technical details"):
-                    st.write(record.short_description or "No description available.")
-                    st.write(f"Added {record.date_added} · Due {record.due_date} · Ransomware use {record.known_ransomware_campaign_use or 'Unknown'}")
-                    st.write("Weaknesses: " + (", ".join(record.cwes or []) or "Unspecified"))
-                    if record.notes:
-                        st.write(record.notes)
+            with st.container(key="desktop_records"):
+                st.caption("Earliest overdue deadlines first · Select a record for CISA’s action")
+                grid, detail = st.columns([1.9, 1], gap="medium")
+                selection = grid.dataframe(
+                    pd.DataFrame(table_rows), hide_index=True, height=310,
+                    column_config={"CVE ID": st.column_config.TextColumn(width=130),
+                                   "Product": st.column_config.TextColumn(width=92),
+                                   "Deadline": st.column_config.TextColumn(width=140)},
+                    key=f"worklist_{selection_id}", on_select="rerun", selection_mode="single-row",
+                )
+                indices = selection.selection.rows
+                record = matched[indices[0]] if indices and indices[0] < len(matched) else matched[0]
+                with detail.container(border=True):
+                    render_record(record, reference_date)
+            with st.container(key="mobile_records"):
+                records_area = st.container()
+                page_size = 8
+                pages = (len(matched) + page_size - 1) // page_size
+                page = 1
+                if pages > 1:
+                    page = st.number_input("Results page", 1, pages, key=f"page_{selection_id}_{search_kw}")
+                start = (page - 1) * page_size
+                for item in matched[start:start + page_size]:
+                    with records_area.expander(f"{item.cve_id} · {deadline_label(item.days_until_due(reference_date))}"):
+                        render_record(item, reference_date)
+                    records_area.caption(f"{item.vendor_project or 'Unknown vendor'} · {item.product or 'Unknown product'}")
         else:
-            st.info("No matches. Try a shorter search or clear the filters.")
+            st.info("No matching entries.")
+            st.button("Clear search", on_click=lambda: st.session_state.update(worklist_search=""))
 
 # Tab 2: Visual Analytics
 # -----------------------------------------------------------------------------
@@ -455,7 +493,7 @@ with tab_charts:
     left, right = st.columns(2)
     with left:
         st.subheader("Catalog deadlines")
-        st.caption(f"{stats['overdue_count']:,} deadlines have passed as of {reference_date}.")
+        st.caption(f"{stats['overdue_count']:,} overdue · {stats['due_soon_count']:,} due within {due_soon_window} days · As of {reference_date}")
         count_chart([
             ("Overdue", stats["overdue_count"]), ("Due soon", stats["due_soon_count"]),
             ("Upcoming", stats["not_yet_due_count"]), ("Missing date", stats["no_due_date_count"]),
