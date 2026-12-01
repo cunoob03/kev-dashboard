@@ -39,6 +39,18 @@ class AppTests(unittest.TestCase):
             self.assertEqual([r["cve_id"] for r in payload["records"]], [cve])
             self.assertTrue(rows[0]["required_action"])
 
+    def test_vendor_drilldown_and_search_reset(self):
+        app = self.run_app()
+        vendor = next(field for field in app.selectbox if field.label == "Explore products by vendor")
+        vendor.set_value("Microsoft").run()
+        self.assertFalse(app.exception)
+        self.assertTrue(any("390 entries for Microsoft" in item.value for item in app.caption))
+        app.text_input(key="worklist_search").set_value("CVE-2026-0300").run()
+        self.assertEqual(len(app.dataframe[0].value), 1)
+        next(button for button in app.button if button.label == "Clear filters and search").click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.dataframe[0].value), 1767)
+
     def test_reversed_range_stops_with_actionable_error(self):
         app = self.run_app()
         fields = {widget.label: widget for widget in app.date_input}

@@ -14,7 +14,6 @@ import io
 import pandas as pd
 import requests
 import streamlit as st
-import matplotlib.pyplot as plt
 
 from src import config
 from src.counters import count_by_product, count_by_vendor
@@ -67,19 +66,25 @@ def deadline_label(days):
     return "Due tomorrow" if days == 1 else f"Due in {days:,} days"
 
 
-def show_chart(fig, ax):
-    fig.set_facecolor("#14232b")
-    ax.set_facecolor("#14232b")
-    for spine in ax.spines.values():
-        spine.set_color("#526971")
-    ax.tick_params(colors="#c6d6d7")
-    for label in [ax.xaxis.label, ax.yaxis.label, *ax.texts]:
-        label.set_color("#e6f0ef")
-    ax.set_axisbelow(True)
-    ax.grid(axis="y", color="#344952", linewidth=.6)
-    fig.tight_layout()
-    st.pyplot(fig)
-    plt.close(fig)
+def count_chart(items, category, *, palette=None):
+    """Keep category order explicit and expose exact counts on hover or tap."""
+    rows = [{category: name, "Entries": count} for name, count in items]
+    if not rows:
+        st.caption("No entries in this selection.")
+        return
+    encoding = {
+        "y": {"field": category, "type": "nominal", "sort": None, "title": None},
+        "x": {"field": "Entries", "type": "quantitative", "axis": {"format": "~s"}},
+        "tooltip": [{"field": category}, {"field": "Entries", "format": ","}],
+    }
+    if palette:
+        encoding["color"] = {"field": category, "type": "nominal", "legend": None,
+                             "scale": {"domain": [row[category] for row in rows], "range": palette}}
+    st.vega_lite_chart(pd.DataFrame(rows), {
+        "height": max(105, len(rows) * 24),
+        "mark": {"type": "bar", "color": "#62c4b7", "cornerRadiusEnd": 3},
+        "encoding": encoding,
+    }, width="stretch")
 
 
 def clear_filters():
@@ -319,17 +324,17 @@ with tab_charts:
     st.caption("Summary of records matching the filters above.")
     kpi1, kpi2, kpi3, kpi4, kpi5 = st.columns(5)
     with kpi1:
-        st.metric(label="Filtered catalog", value=f"{stats['total']:,}", delta=f"of {len(all_records):,} Total")
+        st.metric(label="Filtered catalog", value=f"{stats['total']:,}", help=f"{len(all_records):,} rows in the active catalog.")
     with kpi2:
         st.metric(label="Overdue", value=f"{stats['overdue_count']:,}", delta_color="inverse")
     with kpi3:
-        st.metric(label="Due soon", value=f"{stats['due_soon_count']:,}", delta=f"0–{due_soon_window} days" if stats['due_soon_count'] else None)
+        st.metric(label="Due soon", value=f"{stats['due_soon_count']:,}", help=f"Due in 0 through {due_soon_window} days.")
     with kpi4:
         st.metric(label="Known ransomware use", value=f"{stats['ransomware_known_count']:,}")
     with kpi5:
         mean_age = f"{stats['mean_age_days']:.0f} d" if stats['mean_age_days'] is not None else "N/A"
         median_age = f"{stats['median_age_days']:.0f} d" if stats['median_age_days'] is not None else "N/A"
-        st.metric(label="Median Catalog Age", value=median_age, delta=f"Mean: {mean_age}")
+        st.metric(label="Median catalog age", value=median_age, help=f"Mean age: {mean_age}")
 
 with tab_worklist:
 
@@ -341,8 +346,8 @@ with tab_worklist:
     else:
         # Quick Search inside filtered table
         search_kw = st.text_input(
-            "Quick search by CVE, vendor, product, or description",
-            placeholder="Type a keyword",
+            "Search the worklist",
+            placeholder="CVE ID, vendor, product, or description",
             key="worklist_search",
         )
         if search_kw.strip():
@@ -447,73 +452,63 @@ with tab_worklist:
 with tab_charts:
     st.caption("Counts describe catalog presence. Organizational risk also depends on the systems you use and their exposure.")
 
-    chart_col1, chart_col2 = st.columns(2)
+    left, right = st.columns(2)
+    with left:
+        st.subheader("Catalog deadlines")
+        st.caption(f"{stats['overdue_count']:,} deadlines have passed as of {reference_date}.")
+        count_chart([
+            ("Overdue", stats["overdue_count"]), ("Due soon", stats["due_soon_count"]),
+            ("Upcoming", stats["not_yet_due_count"]), ("Missing date", stats["no_due_date_count"]),
+        ], "Deadline", palette=["#ed9988", "#edc685", "#69c9ba", "#84969b"])
 
-    with chart_col1:
-        st.markdown("##### Deadlines at Reference Date")
-        st.caption(f"Records without a due date: {stats['no_due_date_count']}")
-        fig1, ax1 = plt.subplots(figsize=(8, 5))
-        counts = [stats["overdue_count"], stats["due_soon_count"], stats["not_yet_due_count"]]
-        labels = ["Overdue (<0d)", f"Due Soon (0–{due_soon_window}d)", f"Not Yet Due (>{due_soon_window}d)"]
-        colors = ["#ea8a77", "#eabe73", "#438b69"]
-        bars = ax1.bar(labels, counts, color=colors)
-        ax1.bar_label(bars, padding=3)
-        ax1.spines[["top", "right"]].set_visible(False)
-        ax1.set_ylabel("Records")
-        st.caption(f"{counts[0]:,} catalog deadlines have passed. {counts[1]:,} fall within the due-soon window.")
-        show_chart(fig1, ax1)
+    with right:
+        st.subheader("Vendors and products")
+        vendor_counts = count_by_vendor(selected)
+        vendor = st.selectbox("Explore products by vendor", list(vendor_counts),
+                              index=None, placeholder="Top vendors")
+        if vendor is None:
+            items = list(vendor_counts.items())[:10]
+            if items:
+                st.caption(f"{items[0][0]} has the most catalog entries ({items[0][1]:,}).")
+            count_chart(items, "Vendor")
+        else:
+            records = [r for r in selected if (r.vendor_project or "(missing vendor)") == vendor]
+            products = list(count_by_product(records).items())[:10]
+            st.caption(f"{len(records):,} entries for {vendor}. Showing the top {len(products)} products.")
+            count_chart(products, "Product")
 
-    with chart_col2:
-        st.markdown("##### Top 10 Vendors by Catalog Presence")
-        vendors = count_by_vendor(selected)
-        fig2, ax2 = plt.subplots(figsize=(8, 5))
-        top_items = sorted(vendors.items(), key=lambda item: (-item[1], item[0]))[:10]
-        if top_items:
-            names, counts_v = zip(*top_items)
-            st.caption(f"{names[0]} leads this selection with {counts_v[0]:,} entries.")
-            bars2 = ax2.barh(names, counts_v, color="#62c4b7")
-            ax2.bar_label(bars2, padding=3)
-            ax2.invert_yaxis()
-            ax2.spines[["top", "right"]].set_visible(False)
-            ax2.set_xlabel("Vulnerabilities")
-        show_chart(fig2, ax2)
-
-    chart_col3, chart_col4 = st.columns(2)
-
-    with chart_col3:
-        st.markdown("##### Monthly Addition Trend")
+    left, right = st.columns(2)
+    with left:
+        st.subheader("Catalog additions")
+        monthly = Counter(r.date_added.strftime("%Y-%m") for r in selected if r.date_added)
+        if monthly:
+            busiest = max(sorted(monthly), key=monthly.get)
+            st.caption(f"{busiest} had the most additions ({monthly[busiest]:,}). Scroll to zoom.")
+            periods = pd.period_range(min(monthly), max(monthly), freq="M")
+            trend = pd.DataFrame([{"Month": str(period) + "-01", "Entries": monthly[str(period)]}
+                                  for period in periods])
+            st.vega_lite_chart(trend, {
+                "height": 210,
+                "mark": {"type": "line", "color": "#62c4b7", "point": True},
+                "params": [{"name": "time_range", "select": {"type": "interval", "encodings": ["x"]},
+                            "bind": "scales"}],
+                "encoding": {"x": {"field": "Month", "type": "temporal", "title": None},
+                             "y": {"field": "Entries", "type": "quantitative"},
+                             "tooltip": [{"field": "Month", "type": "temporal", "format": "%b %Y"},
+                                         {"field": "Entries", "format": ","}]},
+            }, width="stretch")
+        else:
+            st.caption("No dated entries in this selection.")
         if note := partial_month_note(raw_metadata):
             st.caption(note)
-        fig3, ax3 = plt.subplots(figsize=(8, 5))
-        dated_records = [r for r in selected if r.date_added]
-        if dated_records:
-            monthly_counts = {}
-            for r in dated_records:
-                month_key = r.date_added.strftime("%Y-%m")
-                monthly_counts[month_key] = monthly_counts.get(month_key, 0) + 1
-            sorted_months = sorted(monthly_counts.keys())
-            busiest = max(sorted_months, key=monthly_counts.get)
-            st.caption(f"The largest monthly count is {monthly_counts[busiest]:,} in {busiest}.")
-            ax3.plot(sorted_months, [monthly_counts[m] for m in sorted_months], marker="o", color="#62c4b7", linewidth=2)
-            ax3.spines[["top", "right"]].set_visible(False)
-            ax3.set_xticks(range(0, len(sorted_months), max(1, len(sorted_months)//6)))
-            ax3.tick_params(axis='x', rotation=35)
-            ax3.set_ylabel("Additions")
-        show_chart(fig3, ax3)
 
-    with chart_col4:
-        st.markdown("##### Known vs Unknown Ransomware Use")
-        fig4, ax4 = plt.subplots(figsize=(8, 5))
-        rw_known = sum(1 for r in selected if r.known_ransomware_campaign_use == "Known")
-        rw_unknown = sum(1 for r in selected if r.known_ransomware_campaign_use == "Unknown")
-        rw_other = len(selected) - rw_known - rw_unknown
-        st.caption(f"{rw_known:,} entries have confirmed campaign use. Unknown means unconfirmed use. Missing or other values: {rw_other}.")
-        rw_bars = ax4.bar(["Known Campaign Use", "Unknown / Unconfirmed"], [rw_known, rw_unknown], color=["#ea8a77", "#62c4b7"])
-        ax4.bar_label(rw_bars, padding=3)
-        ax4.spines[["top", "right"]].set_visible(False)
-        ax4.set_ylabel("Records")
-        show_chart(fig4, ax4)
-
+    with right:
+        st.subheader("Ransomware campaign use")
+        known = stats["ransomware_known_count"]
+        unknown = sum(r.known_ransomware_campaign_use == "Unknown" for r in selected)
+        st.caption(f"Campaign use is confirmed for {known:,} entries. Unknown means unconfirmed.")
+        count_chart([("Confirmed", known), ("Unknown", unknown),
+                     ("Other or missing", len(selected) - known - unknown)], "Campaign use")
 
     with st.expander("Vendor and product counts"):
         vendor_col, product_col = st.columns(2)
@@ -535,8 +530,8 @@ with tab_charts:
 # Tab 4: Data Quality & Audit Report
 # -----------------------------------------------------------------------------
 with tab_quality:
-    st.subheader("Defensive Data-Quality Diagnostics")
-    st.caption("Conducted on the full source catalog prior to filtering, ensuring data defects are never masked.")
+    st.subheader("Catalog checks")
+    st.caption("Checks cover every row in the active catalog, including rows outside your filters.")
 
     audit_col1, audit_col2, audit_col3, audit_col4 = st.columns(4)
     with audit_col1:
@@ -557,25 +552,20 @@ with tab_quality:
         st.warning("Record-level findings")
         st.json(data_quality)
     if not file_issues and not data_quality["total_issues"]:
-        st.success("No header or record issues found by the implemented checks.")
+        st.success("The catalog passed all header and record checks.")
 
 
 # -----------------------------------------------------------------------------
 # Tab 5: Prioritization Policy & Documentation
 # -----------------------------------------------------------------------------
 with tab_docs:
-    st.subheader("Auditable Prioritization Policy")
+    st.subheader("How entries are ordered")
     st.markdown("""
-    ### Why Transparent Ordering?
-    In defensive vulnerability management, inventing arbitrary numeric threat scores or synthetic risk formulas absent from official catalogs can mislead operations teams. This platform implements strict, auditable sorting:
+1. Overdue entries appear first, earliest deadline first.
+2. Entries due today or later follow in deadline order.
+3. Entries without a usable deadline appear last.
 
-    1. **Overdue Records First**: Ranked from most negative deadline offset to least negative (most urgent first).
-    2. **Valid Future Deadlines Next**: Sorted earliest due date first.
-    3. **Records Without Usable Due Dates Last**: Retained safely without discarding.
-    4. **Deterministic Tie-Breaking**: Oldest `date_added` first; completely tied entries preserve input order.
-
-    ### Boundary & Interpretation Rules
-    * **Defensive Scope Only**: Performs catalog modeling and prioritization; no target exploitation or network port scanning.
-    * **Vendor Counts $\\neq$ Risk**: Vendor counts describe catalog presence and reporting maturity, not vendor security or organizational exposure.
-    * **Ransomware Unknown**: Indicates unconfirmed campaign use, not confirmed absence of ransomware danger.
-    """)
+For equal deadlines, the older catalog entry comes first. Complete ties keep
+their source order. A passed deadline tells you when CISA required action.
+Checking an individual system’s patch status requires separate evidence.
+""")
