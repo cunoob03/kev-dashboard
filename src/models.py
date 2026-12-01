@@ -66,18 +66,20 @@ class VulnerabilityRecord:
         difference = self.due_date - reference_date
         return difference.days
 
-    def due_status(self, reference_date=config.DEFAULT_REFERENCE_DATE):
+    def due_status(self, reference_date=config.DEFAULT_REFERENCE_DATE, *, due_soon_days=None):
         """Return one of the four agreed status strings.
 
         Due today (zero days remaining) is due_soon, NOT overdue.
         The due-soon upper boundary is inclusive: 14 days with current settings.
         """
+        if due_soon_days is None:
+            due_soon_days = config.DUE_SOON_DAYS
         remaining_days = self.days_until_due(reference_date)
 
         if remaining_days is None:
             return "no_due_date"
         if remaining_days < 0:
             return "overdue"
-        if remaining_days <= config.DUE_SOON_DAYS:
+        if remaining_days <= due_soon_days:
             return "due_soon"
         return "not_yet_due"
