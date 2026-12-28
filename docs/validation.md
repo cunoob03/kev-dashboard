@@ -27,7 +27,7 @@ python -m src.verification --output-dir outputs/grading
 | Known ransomware use | 361 |
 | Header findings and record flags | 0 |
 | Microsoft entries | 390 |
-| Microsoft + Windows + Known + overdue | 48 |
+| Microsoft + Windows + Known + overdue | 49 |
 | Due soon at reference date 2026-11-07 | 4 |
 | Sampled source rows | 30 |
 | Automated date comparison mismatches | 0 |
@@ -51,6 +51,8 @@ completed the manual review and found no discrepancies. The
 [30-row worksheet](manual_review_2026-11-04.csv) records Phuc as the reviewer and
 the team-reported result for each sampled row. The review date, per-row fields
 checked, and handwritten calculations have no recorded values in the worksheet.
+
+The original log leaves the review date, checked fields and hand calculations blank. The reference date is an input to the analysis. The procedure below describes how to repeat the review.
 
 ### Review procedure
 

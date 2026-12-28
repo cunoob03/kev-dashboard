@@ -86,7 +86,9 @@ python -m src.dashboard --reference-date 2026-11-07 --output-dir outputs/nov-07
 python -m src.dashboard --help
 ```
 
-CLI vendor and product filters match full names case-insensitively. Date ranges
+CLI and web vendor and product filters compare whole names after trimming
+outer whitespace and folding case. Raw labels remain intact in exports and
+summary counts. Use the worklist search for partial text. Date ranges
 include both endpoints, and filters combine with AND. To use another local KEV
 JSON file, pass `--catalog path/to/catalog.json`. Use `--download-date YYYY-MM-DD`
 when you have the download date. The CLI reports unknown download dates as

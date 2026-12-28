@@ -20,6 +20,7 @@ from src import config
 from src.counters import count_by_product, count_by_vendor
 from src.export import write_worklist_csv
 from src.filters import (
+    filter_by_product, filter_by_vendors, label_key,
     filter_by_date_range, filter_by_due_status, filter_by_ransomware,
 )
 from src.parser import find_data_quality_issues, load_catalog, parse_catalog
@@ -239,11 +240,13 @@ with st.expander("Filters and data source"):
 
     with filter_fields:
         # Unique Vendors & Products
-        unique_vendors = sorted({r.vendor_project for r in all_records if r.vendor_project})
+        unique_vendors = sorted({label_key(r.vendor_project): r.vendor_project.strip()
+                                 for r in all_records if r.vendor_project}.values())
         selected_vendors = st.multiselect("Filter by Vendor(s)", options=unique_vendors, key="vendors")
 
         # Product Text Search
-        product_query = st.text_input("Filter by Product", key="product", placeholder="Windows, iOS, Acrobat")
+        product_query = st.text_input("Filter by Product", key="product", placeholder="Windows, iOS, Acrobat",
+                                      help="Exact product name, ignoring case and outer spaces. Use worklist search for partial text.")
 
         # Ransomware Campaign Use
         ransomware_filter = st.selectbox(
@@ -283,13 +286,12 @@ applied_filters = []
 
 # Apply Vendor Filter
 if selected_vendors:
-    selected = [r for r in selected if r.vendor_project and r.vendor_project in selected_vendors]
+    selected = filter_by_vendors(selected, selected_vendors)
     applied_filters.append(f"Vendor · {', '.join(selected_vendors)}")
 
 # Apply Product Filter
 if product_query.strip():
-    query = product_query.strip().casefold()
-    selected = [r for r in selected if query in (r.product or "").casefold()]
+    selected = filter_by_product(selected, product_query)
     applied_filters.append(f"Product · {product_query.strip()}")
 
 # Apply Ransomware Filter

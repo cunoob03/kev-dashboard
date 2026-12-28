@@ -3,21 +3,23 @@
 from . import config
 
 
+def label_key(value):
+    """Normalize comparison only. Keep the catalog value intact for export."""
+    return (value or "").strip().casefold()
+
+
+def filter_by_vendors(records, names):
+    keys = {label_key(name) for name in names} - {""}
+    return [r for r in records if label_key(r.vendor_project) in keys] if keys else list(records)
+
+
 def filter_by_vendor(records, vendor_name):
-    """Match a complete vendor name, ignoring case."""
-    return [
-        record for record in records
-        if record.vendor_project is not None
-        and record.vendor_project.casefold() == vendor_name.casefold()
-    ]
+    return filter_by_vendors(records, [vendor_name])
 
 
 def filter_by_product(records, product_name):
-    """Match a complete product name, ignoring case."""
-    return [
-        record for record in records
-        if record.product is not None and record.product.casefold() == product_name.casefold()
-    ]
+    key = label_key(product_name)
+    return [r for r in records if label_key(r.product) == key] if key else list(records)
 
 
 def filter_by_ransomware(records, ransomware_value):
