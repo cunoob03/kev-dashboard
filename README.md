@@ -13,7 +13,8 @@ CSV, and four charts from the bundled catalog.
    Live** for the current CISA feed or **Reset Frozen** to return to the
    bundled data. If CISA’s primary feed returns HTTP 403, the app tries CISA’s
    GitHub mirror.
-2. Set the **Reference Date** and filter by vendor, product text, ransomware
+2. The **Reference Date** defaults to 4 November 2026 for the bundled snapshot
+   and to today for a live catalog. Set it and filter by vendor, product text, ransomware
    campaign use, deadline status, or date added. The **Due-Soon Window** applies
    to the current session.
 3. Search **Worklist** and select a row to read CISA’s recommended action

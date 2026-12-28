@@ -218,10 +218,13 @@ with st.expander("Filters and data source"):
     st.subheader("Deadline settings")
 
     # Reference Date Picker
-    default_ref = config.DEFAULT_REFERENCE_DATE
+    # Live data is judged against today; the frozen snapshot keeps its fixed date.
+    # Separate keys stop a date chosen in one mode from carrying into the other.
+    is_live = st.session_state.live_catalog is not None
     ref_date_input = st.date_input(
         "Reference Date",
-        value=default_ref,
+        value=date.today() if is_live else config.DEFAULT_REFERENCE_DATE,
+        key="reference_date_live" if is_live else "reference_date_frozen",
         help="Date against which age and deadline offsets are calculated."
     )
     if isinstance(ref_date_input, datetime):

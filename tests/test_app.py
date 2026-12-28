@@ -103,6 +103,9 @@ class AppTests(unittest.TestCase):
             self.assertEqual(app.metric[0].value, "1")
             self.assertTrue(any("GitHub mirror" in message.value for message in app.success))
             self.assertEqual(request.call_count, 4)
+            self.assertEqual(app.date_input(key="reference_date_live").value, date.today())
         next(b for b in app.button if b.label == "Reset Frozen").click().run()
         self.assertFalse(app.exception)
+        self.assertEqual(app.date_input(key="reference_date_frozen").value,
+                         config.DEFAULT_REFERENCE_DATE)
         self.assertEqual(app.metric[0].value, "1,767")
