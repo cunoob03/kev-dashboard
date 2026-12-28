@@ -37,21 +37,42 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-st.markdown("""
+# Custom colors for the header and controls, matched to the active theme.
+THEME_COLORS = {
+    "line": ("#39504f", "#c5d6d5"),
+    "panel": ("#122428", "#eef6f5"),
+    "stripe": ("#244043", "#dceae8"),
+    "title": ("#f3f3e9", "#10262e"),
+    "source": ("#a7d6ce", "#00665e"),
+    "date": ("#c3d2d0", "#3f565c"),
+    "focus-bg": ("#182b2c", "#fff6e3"),
+    "focus-line": ("#877751", "#b8923d"),
+    "focus-text": ("#ffcf83", "#7a5200"),
+    "chip": ("#54706d", "#8aa8a5"),
+    "metric": ("#526766", "#b7c9c8"),
+    "muted": ("#b4c6c3", "#4a6065"),
+}
+# light-dark() follows the color scheme Streamlit sets on the page, so these
+# change as soon as the viewer switches theme, without waiting for a rerun.
+theme_variables = "<style>.stApp{" + "".join(
+    f"--kev-{name}:light-dark({light},{dark});" for name, (dark, light) in THEME_COLORS.items()
+) + "}</style>"
+
+st.markdown(theme_variables + """
 <style>
 .stMainBlockContainer {max-width:1440px;padding-top:3.2rem}
-.st-key-briefing {position:relative;isolation:isolate;overflow:hidden;padding:1rem 1.4rem;border-block:1px solid #39504f;
- background-color:#122428;background-image:repeating-linear-gradient(90deg,transparent 0 39px,#244043 40px)}
-.st-key-briefing h1 {font:620 clamp(1.7rem,3vw,2.9rem)/1.08 system-ui;letter-spacing:-.035em;color:#f3f3e9;padding:.22rem 0}
-.kev-source {font:600 .72rem/1.4 ui-monospace,monospace;letter-spacing:.09em;color:#a7d6ce}
+.st-key-briefing {position:relative;isolation:isolate;overflow:hidden;padding:1rem 1.4rem;border-block:1px solid var(--kev-line);
+ background-color:var(--kev-panel);background-image:repeating-linear-gradient(90deg,transparent 0 39px,var(--kev-stripe) 40px)}
+.st-key-briefing h1 {font:620 clamp(1.7rem,3vw,2.9rem)/1.08 system-ui;letter-spacing:-.035em;color:var(--kev-title);padding:.22rem 0}
+.kev-source {font:600 .72rem/1.4 ui-monospace,monospace;letter-spacing:.09em;color:var(--kev-source)}
 @media(min-width:701px){.st-key-briefing [data-testid="stColumn"]:first-child{position:relative;top:-.45rem}}
-.kev-date {font-size:.88rem;color:#c3d2d0}
-.st-key-deadline_focus button {background:#182b2c;border:1px solid #877751;color:#ffcf83;width:100%;padding:.55rem 1rem}
+.kev-date {font-size:.88rem;color:var(--kev-date)}
+.st-key-deadline_focus button {background:var(--kev-focus-bg);border:1px solid var(--kev-focus-line);color:var(--kev-focus-text);width:100%;padding:.55rem 1rem}
 .st-key-deadline_focus button p {font-weight:600}
 .st-key-deadline_focus button strong {font:560 2.5rem/1 ui-monospace,monospace;vertical-align:middle;margin-right:.4rem}
-.kev-chip {display:inline-block;padding:.2rem .6rem;margin:.2rem;border:1px solid #54706d;border-radius:4px}
+.kev-chip {display:inline-block;padding:.2rem .6rem;margin:.2rem;border:1px solid var(--kev-chip);border-radius:4px}
 [data-testid="stDataFrame"] button[aria-label="Download as CSV"] {display:none}
-[data-testid="stMetric"] {border-top:1px solid #526766;padding:.65rem 0}
+[data-testid="stMetric"] {border-top:1px solid var(--kev-metric);padding:.65rem 0}
 .st-key-mobile_records {display:none}
 @media(prefers-reduced-motion:no-preference){
  .kev-entrance::after {content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 34%,#94e8d21a 49%,transparent 64%);animation:kev-sweep .9s ease-out both}
@@ -62,7 +83,7 @@ st.markdown("""
 @media(max-width:700px){
  .st-key-desktop_records {display:none}
  .st-key-mobile_records {display:flex}
- .st-key-mobile_records summary em {display:block;font-style:normal;color:#b4c6c3;font-size:.85rem}
+ .st-key-mobile_records summary em {display:block;font-style:normal;color:var(--kev-muted);font-size:.85rem}
  .st-key-mobile_records summary p {overflow-wrap:anywhere}
  .st-key-briefing {padding:.8rem 1rem}
  .st-key-deadline_focus button strong {font-size:1.45rem}

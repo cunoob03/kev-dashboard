@@ -1,7 +1,16 @@
+# No base is set, so the app follows the device setting.
+# Viewers can also pick Light or Dark under the menu, Settings.
 [theme]
-base = "dark"
+font = "sans serif"
+
+[theme.light]
+primaryColor = "#00736a"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#eef4f4"
+textColor = "#13242c"
+
+[theme.dark]
 primaryColor = "#62dfcd"
 backgroundColor = "#0b141b"
 secondaryBackgroundColor = "#16242c"
 textColor = "#e6f0ef"
-font = "sans serif"
