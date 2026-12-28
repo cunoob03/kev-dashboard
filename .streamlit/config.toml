@@ -2,15 +2,19 @@
 # Viewers can also pick Light or Dark under the menu, Settings.
 [theme]
 font = "sans serif"
+baseRadius = "0.7rem"
+showWidgetBorder = true
 
 [theme.light]
 primaryColor = "#00736a"
 backgroundColor = "#ffffff"
 secondaryBackgroundColor = "#eef4f4"
 textColor = "#13242c"
+borderColor = "#d5e2e1"
 
 [theme.dark]
 primaryColor = "#62dfcd"
 backgroundColor = "#0b141b"
 secondaryBackgroundColor = "#16242c"
 textColor = "#e6f0ef"
+borderColor = "#243942"

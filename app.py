@@ -61,19 +61,24 @@ theme_variables = "<style>.stApp{" + "".join(
 st.markdown(theme_variables + """
 <style>
 .stMainBlockContainer {max-width:1440px;padding-top:3.2rem}
-.st-key-briefing {position:relative;isolation:isolate;overflow:hidden;padding:1rem 1.4rem;border-block:1px solid var(--kev-line);
- background-color:var(--kev-panel);background-image:repeating-linear-gradient(90deg,transparent 0 39px,var(--kev-stripe) 40px)}
+.st-key-briefing {position:relative;isolation:isolate;overflow:hidden;padding:1.6rem 1.8rem;border:1px solid var(--kev-line);border-radius:1.1rem;
+ background-color:var(--kev-panel);background-image:radial-gradient(ellipse at 100% 0%,var(--kev-stripe),transparent 60%);
+ box-shadow:0 10px 30px -18px #0007}
+.kev-stats {display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.9rem}
+.kev-stat {padding:.3rem .8rem;border:1px solid var(--kev-line);border-radius:2rem;font-size:.82rem;color:var(--kev-date)}
+.kev-stat b {color:var(--kev-title);margin-right:.3rem}
 .st-key-briefing h1 {font:620 clamp(1.7rem,3vw,2.9rem)/1.08 system-ui;letter-spacing:-.035em;color:var(--kev-title);padding:.22rem 0}
 .kev-source {font:600 .72rem/1.4 ui-monospace,monospace;letter-spacing:.09em;color:var(--kev-source)}
 @media(min-width:701px){.st-key-briefing [data-testid="stColumn"]:first-child{position:relative;top:-.45rem}}
 .kev-date {font-size:.88rem;color:var(--kev-date)}
-.st-key-deadline_focus button {background:var(--kev-focus-bg);border:1px solid var(--kev-focus-line);color:var(--kev-focus-text);width:100%;padding:.55rem 1rem}
+.st-key-deadline_focus button {border-radius:.9rem;transition:transform .15s,box-shadow .15s;background:var(--kev-focus-bg);border:1px solid var(--kev-focus-line);color:var(--kev-focus-text);width:100%;padding:.55rem 1rem}
 .st-key-deadline_focus button p {font-weight:600}
 .st-key-deadline_focus button strong {font:560 2.5rem/1 ui-monospace,monospace;vertical-align:middle;margin-right:.4rem}
 .kev-chip {display:inline-block;padding:.2rem .6rem;margin:.2rem;border:1px solid var(--kev-chip);border-radius:4px}
 [data-testid="stDataFrame"] button[aria-label="Download as CSV"] {display:none}
-[data-testid="stMetric"] {border-top:1px solid var(--kev-metric);padding:.65rem 0}
 .st-key-mobile_records {display:none}
+.st-key-deadline_focus button:hover {transform:translateY(-2px);box-shadow:0 8px 18px -10px #0008}
+[data-testid="stMetric"] {border:1px solid var(--kev-line);border-radius:.8rem;padding:.8rem 1rem;background:var(--kev-panel)}
 @media(prefers-reduced-motion:no-preference){
  .kev-entrance::after {content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 34%,#94e8d21a 49%,transparent 64%);animation:kev-sweep .9s ease-out both}
  @keyframes kev-sweep {from{transform:translateX(-100%)}to{transform:translateX(100%);opacity:0}}
@@ -102,6 +107,36 @@ def deadline_label(days):
     if days == 0:
         return "Due today"
     return "Due tomorrow" if days == 1 else f"Due in {days:,} days"
+
+
+def deadline_tint(text):
+    """Translucent fills read well on both the light and dark themes."""
+    if "overdue" in text:
+        return "background-color: rgba(224, 90, 70, 0.16)"
+    if text.startswith("Due"):
+        return "background-color: rgba(232, 170, 40, 0.24)"
+    return ""
+
+
+VIEW_ORDERS = ["Priority", "Upcoming first", "Recently added"]
+
+
+def reorder(records, view, reference_date):
+    """Reorder the table only. Exports always keep the priority order."""
+    if view == "Upcoming first":
+        def upcoming(record):
+            days = record.days_until_due(reference_date)
+            if days is None:
+                return (2, 0)
+            return (0, days) if days >= 0 else (1, -days)
+        return sorted(records, key=upcoming)
+    if view == "Recently added":
+        return sorted(records, key=lambda record: record.date_added or date.min, reverse=True)
+    return list(records)
+
+
+def ransomware_tint(text):
+    return "background-color: rgba(150, 90, 220, 0.20); font-weight: 600" if text == "Known" else ""
 
 
 def render_record(record, reference_date):
@@ -376,6 +411,12 @@ with header:
 {entrance}<div class="kev-source">CISA / KEV CATALOG</div>
 <h1>Known Exploited Vulnerabilities</h1>
 <div class="kev-date">{mode} · Deadlines as of {reference_date:%d %b %Y}</div>
+<div class="kev-date">Catalog v{escape(str(raw_metadata.get('catalog_version') or 'unknown'))} · Downloaded {escape(str(raw_metadata.get('download_date') or 'unknown'))}</div>
+<div class="kev-stats">
+<span class="kev-stat"><b>{stats['total']:,}</b>entries</span>
+<span class="kev-stat"><b>{stats['overdue_count']:,}</b>overdue</span>
+<span class="kev-stat"><b>{stats['ransomware_known_count']:,}</b>known ransomware use</span>
+</div>
 """, unsafe_allow_html=True)
     with focus_col.container(key="deadline_focus"):
         st.button(f"**{due_count:,}** due within {due_soon_window} days →", on_click=show_due_soon,
@@ -428,15 +469,22 @@ with tab_worklist:
             matched, worklist_metadata, search_filter, reference_date=reference_date,
             due_soon_days=due_soon_window,
         )
+        view = st.radio(
+            "Show first", VIEW_ORDERS, horizontal=True, key="view_order",
+            help="Changes the table only. Downloads always use the priority order.",
+        )
+        st.caption("Priority order: overdue first, then earliest due date. Downloads always use it.")
+        shown = reorder(matched, view, reference_date)
         # Build pandas DataFrame for interactive display
         table_rows = []
-        for r in matched:
+        for r in shown:
             table_rows.append({
                 "CVE ID": r.cve_id or "(missing)",
                 "Product": r.product or "(missing)",
                 "Deadline": deadline_label(r.days_until_due(reference_date)),
                 "Vendor": r.vendor_project or "(missing)",
                 "Due date": r.due_date,
+                "Age (days)": r.age_in_days(reference_date),
                 "Ransomware use": r.known_ransomware_campaign_use or "(missing)",
             })
         with st.container(key="export_toolbar"):
@@ -486,19 +534,22 @@ with tab_worklist:
 
 # -----------------------------------------------------------------------------
         if matched:
-            selection_id = hashlib.sha256(repr((catalog_source_label, raw_metadata.get("catalog_version"), search_filter, reference_date, due_soon_window)).encode()).hexdigest()
+            selection_id = hashlib.sha256(repr((catalog_source_label, raw_metadata.get("catalog_version"), search_filter, reference_date, due_soon_window, view)).encode()).hexdigest()
             with st.container(key="desktop_records"):
-                st.caption("Sorted by deadline · Select a record for CISA’s action")
-                grid, detail = st.columns([1.9, 1], gap="medium")
+                st.caption("Select a record for CISA’s action")
+                grid, detail = st.columns([2.3, 1], gap="medium")
                 selection = grid.dataframe(
-                    pd.DataFrame(table_rows), hide_index=True, height=310,
+                    pd.DataFrame(table_rows).style.map(deadline_tint, subset=["Deadline"])
+                    .map(ransomware_tint, subset=["Ransomware use"]),
+                    hide_index=True, height=min(420, 38 + 35 * len(shown)),
                     column_config={"CVE ID": st.column_config.TextColumn(width=130),
-                                   "Product": st.column_config.TextColumn(width=92),
-                                   "Deadline": st.column_config.TextColumn(width=140)},
+                                   "Product": st.column_config.TextColumn(width=170),
+                                   "Deadline": st.column_config.TextColumn(width=140),
+                                   "Ransomware use": st.column_config.TextColumn("Ransomware", width=100)},
                     key=f"worklist_{selection_id}", on_select="rerun", selection_mode="single-row",
                 )
                 indices = selection.selection.rows
-                record = matched[indices[0]] if indices and indices[0] < len(matched) else matched[0]
+                record = shown[indices[0]] if indices and indices[0] < len(shown) else shown[0]
                 with detail.container(border=True):
                     render_record(record, reference_date)
             with st.container(key="mobile_records"):
@@ -509,7 +560,7 @@ with tab_worklist:
                 if pages > 1:
                     page = st.number_input("Results page", 1, pages, key=f"page_{selection_id}_{search_kw}")
                 start = (page - 1) * page_size
-                for item in matched[start:start + page_size]:
+                for item in shown[start:start + page_size]:
                     vendor = item.vendor_project or "Unknown vendor"
                     product = item.product or "Unknown product"
                     # Escape Markdown punctuation from catalog names inside the subtitle.

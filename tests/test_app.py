@@ -71,6 +71,19 @@ class AppTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertIn("Choose a From date", app.error[0].value)
 
+    def test_view_order_changes_the_table_and_keeps_every_row(self):
+        app = self.run_app()
+        priority = list(app.dataframe[0].value["CVE ID"])
+        app.radio(key="view_order").set_value("Upcoming first").run()
+        self.assertFalse(app.exception)
+        upcoming = app.dataframe[0].value
+        self.assertEqual(upcoming.iloc[0]["CVE ID"], "CVE-2026-119977")
+        self.assertEqual(sorted(upcoming["CVE ID"]), sorted(priority))
+        app.radio(key="view_order").set_value("Recently added").run()
+        self.assertFalse(app.exception)
+        ages = list(app.dataframe[0].value["Age (days)"])
+        self.assertEqual(ages, sorted(ages))
+
     def test_session_window_does_not_change_the_default(self):
         app = self.run_app()
         app.slider[0].set_value(1).run()
