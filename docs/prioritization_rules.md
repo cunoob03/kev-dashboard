@@ -62,7 +62,7 @@ No observations produce `N/A`, not a fabricated zero.
 - Reference-date changes recalculate arithmetic; they do not download a newer
   catalog or reconstruct historical catalog membership.
 - Filters combine with AND. All charts, counts, and exported worklist rows use
-  the sidebar selection by default. Web quick search further narrows the table,
+  the **Filters and data source** selection by default. Web quick search further narrows the table,
   inspector, and downloads. Quality findings always describe the full source.
 - The CLI reads local JSON. The web app opens the bundled snapshot by default
   and can fetch the official public catalog on request.

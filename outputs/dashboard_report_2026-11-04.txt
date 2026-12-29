@@ -29,6 +29,7 @@ File/header issues: []
   "missing_product": [],
   "missing_date_added": [],
   "missing_due_date": [],
+  "missing_required_action": [],
   "invalid_records": [],
   "duplicate_cve_ids": {},
   "total_issues": 0,

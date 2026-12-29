@@ -214,6 +214,7 @@ def find_data_quality_issues(records):
         "missing_product": [],
         "missing_date_added": [],
         "missing_due_date": [],
+        "missing_required_action": [],
         "invalid_records": [],
         "duplicate_cve_ids": {},
         "total_issues": 0,
@@ -230,6 +231,7 @@ def find_data_quality_issues(records):
             "missing_product": record.product,
             "missing_date_added": record.date_added,
             "missing_due_date": record.due_date,
+            "missing_required_action": record.required_action,
         }
         for category, value in fields.items():
             if value is None:

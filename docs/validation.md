@@ -52,6 +52,9 @@ completed the manual review and found no discrepancies. The
 the team-reported result for each sampled row. The review date, per-row fields
 checked, and handwritten calculations have no recorded values in the worksheet.
 
+Phúc has since confirmed the result. He also checked AI-prepared date
+calculations for the five marked rows against the source.
+
 The original log leaves the review date, checked fields and hand calculations blank. The reference date is an input to the analysis. The procedure below describes how to repeat the review.
 
 ### Review procedure

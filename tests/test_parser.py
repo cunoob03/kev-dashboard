@@ -183,6 +183,7 @@ class ParserTests(unittest.TestCase):
         row["vendorProject"] = " "
         row["product"] = ""
         row["dateAdded"] = None
+        row["requiredAction"] = " "
         row["notes"] = ""
         self.write_catalog([row])
         metadata, records = load_catalog(self.path)
@@ -190,7 +191,8 @@ class ParserTests(unittest.TestCase):
         for value in [record.cve_id, record.vendor_project, record.product,
                       record.date_added, record.due_date, record.notes]:
             self.assertIsNone(value)
-        self.assertEqual(find_data_quality_issues(records)["total_issues"], 5)
+        self.assertEqual(find_data_quality_issues(records)["total_issues"], 6)
+        self.assertEqual(len(find_data_quality_issues(records)["missing_required_action"]), 1)
 
     def test_invalid_values_and_later_valid_record_are_both_retained(self):
         row = make_fake_row("not-a-cve", "bad-date")

@@ -8,7 +8,8 @@ JSON/date parsing have been removed.
 
 - `src/config.py` is the source for the reference date, catalog path, download
   date, due-soon window, and verification sample settings.
-- Default reference date: **2026-11-04**, never today's date automatically.
+- Default reference date: **2026-11-04** for the frozen catalog and the CLI. The
+  web app uses the current date for a live catalog.
 - Due soon: **0 through 14 days inclusive**. Change `DUE_SOON_DAYS` in config.py
   to change the default. The web app passes an explicit session window to the
   model, filters, and worklist.
@@ -38,9 +39,9 @@ These are implementation decisions, not a claim of human review or sign-off.
 | `notes` | `str` or `None` | `notes` |
 | `cwes` | `list[str]` or `None` | `cwes` |
 
-Missing/invalid values become `None`; an empty CWE list is valid. The parser
-validates required text, CVE identifier format, date format/calendar validity,
-and the types of optional fields. It retains the original meaningful text.
+Missing/invalid values become `None`; an empty CWE list is valid. The quality
+check flags a missing CVE ID, vendor, product, required action or date. The
+parser also checks text types, CVE identifier format and date validity. It retains the original meaningful text.
 `validation_issues` is a separate diagnostic list, not a claimed CISA field.
 
 The model methods all accept an optional `reference_date`:

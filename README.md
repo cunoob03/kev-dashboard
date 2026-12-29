@@ -14,11 +14,11 @@ CSV, and four charts from the bundled catalog.
    bundled data. If CISA’s primary feed returns HTTP 403, the app tries CISA’s
    GitHub mirror.
 2. The **Reference Date** defaults to 4 November 2026 for the bundled snapshot
-   and to today for a live catalog. Set it and filter by vendor, product text, ransomware
+   and to today for a live catalog. Set it and filter by vendor, full product name, ransomware
    campaign use, deadline status, or date added. The **Due-Soon Window** applies
    to the current session.
 3. Search **Worklist** and select a row to read CISA’s recommended action
-   beneath the table. CSV and JSON include every matching row in priority order.
+   beside the table. CSV and JSON include every matching row in priority order.
 4. **Analytics** summarizes the catalog selection from **Filters and data source**.
    **Data quality** checks the full catalog. **Sorting rules** explains the order.
 
@@ -138,7 +138,8 @@ export select the same 30 source rows using seed 42. The
 [generated sample](outputs/verification_sample_2026-11-04.csv) compares two
 automated date calculations. The [manual review worksheet](docs/manual_review_2026-11-04.csv)
 records a team-reported pass for all 30 rows. The review date, fields checked,
-and handwritten calculations are unrecorded. [Validation procedure](docs/validation.md)
+and handwritten calculations are unrecorded. Phúc also checked
+AI-prepared date calculations for five of the rows. [Validation procedure](docs/validation.md)
 
 ## Project layout
 
@@ -149,7 +150,7 @@ and handwritten calculations are unrecorded. [Validation procedure](docs/validat
   reference reports, charts, and verification artifacts.
 - [`tests/`](tests/) contains unit and integration tests. [`docs/`](docs/) contains
   the [parser and dashboard interface](docs/interface_contract.md), validation
-  procedure, and maintainer handoffs.
+  procedure, and [prioritization rules](docs/prioritization_rules.md).
 
 The application uses public catalog data for defensive planning. It does not
 scan or test systems. The code is available under the [MIT License](LICENSE).
